@@ -6,8 +6,13 @@ services:
         required: false
     environment:
       DATABASE_URL: sqlite:////app/data/tutor.db
+    extra_hosts:
+      # Lets the container reach Ollama on the host: http://host.docker.internal:11434/v1
+      - "host.docker.internal:host-gateway"
     volumes:
-      - api-data:/app/data
+      # Same SQLite file as `uv run uvicorn` in apps/api, so history, metrics and the
+      # LLM spend ledger (LLM_BUDGET_USD) are shared between local and Docker runs.
+      - ./apps/api/data:/app/data
     ports:
       - "127.0.0.1:8000:8000"
     # GPU (phase 2: faster-whisper + Kokoro). Requires Docker Desktop with WSL2
@@ -27,6 +32,3 @@ services:
     depends_on:
       api:
         condition: service_healthy
-
-volumes:
-  api-data:

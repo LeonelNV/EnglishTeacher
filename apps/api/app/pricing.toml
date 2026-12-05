@@ -1,0 +1,28 @@
+# Estimated prices in USD per 1M tokens, used for cost tracking and the budget
+# guard. Output prices include thinking tokens where the provider bills them.
+# Local providers (Ollama) are always free and need no entry.
+#
+# Gemini: https://ai.google.dev/gemini-api/docs/pricing (paid tier, standard,
+# checked 2026-12-05). Where a promotional price ends soon, the regular
+# (higher) price is used so the estimate stays conservative.
+
+[models."gemini-2.5-flash-lite"]
+input = 0.10
+output = 0.40
+
+[models."gemini-3.1-flash-lite"]
+input = 0.25
+output = 1.50
+
+[models."gemini-3.5-flash-lite"]
+input = 0.30
+output = 2.50
+
+# Promo $0.75 / $3.75 until 2026-12-31; regular price below.
+[models."gemini-3.6-flash"]
+input = 1.50
+output = 7.50
+
+[models."gemini-3.8-flash"]
+input = 1.50
+output = 7.50
