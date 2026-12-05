@@ -18,6 +18,8 @@ class Settings(BaseSettings):
         env_file=(_REPO_ROOT / ".env", _API_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        # `CHARACTER_NAME=` (empty, as in .env.example) means "use the default".
+        env_ignore_empty=True,
     )
 
     # Tutor LLM
@@ -25,12 +27,20 @@ class Settings(BaseSettings):
     tutor_model: str = ""
     tutor_base_url: str = ""
     tutor_api_key: str = ""
+    tutor_reasoning_effort: str = ""
+    tutor_temperature: float = 0.8
+    tutor_max_tokens: int = 400
 
-    # Analyzer LLM
+    # Analyzer LLM (also runs background tasks such as the rolling history summary)
     analyzer_provider: LLMProvider = "openai_compatible"
     analyzer_model: str = ""
     analyzer_base_url: str = ""
     analyzer_api_key: str = ""
+    analyzer_reasoning_effort: str = ""
+
+    # Spend guard: paid LLM calls stop once recorded spend reaches budget - margin.
+    llm_budget_usd: float = 5.0
+    llm_budget_margin_usd: float = 0.5
 
     # AWS (bedrock provider)
     aws_region: str = "us-east-1"
@@ -45,8 +55,8 @@ class Settings(BaseSettings):
     save_audio: bool = False
 
     # Character
-    character_name: str = ""
-    character_persona: str = ""
+    character_name: str = "Aria"
+    character_persona: str = "a 20-year-old woman who is relaxed, patient, funny and charismatic"
 
     # Conversation / profile
     history_turns: int = 12

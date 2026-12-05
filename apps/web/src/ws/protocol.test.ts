@@ -8,17 +8,25 @@ describe('parseServerMessage', () => {
       type: 'session.ready',
       session_id: 'abc',
     })
-    expect(parseServerMessage('{"type":"echo.binary","size":320}')).toEqual({
-      type: 'echo.binary',
-      size: 320,
-    })
+    expect(
+      parseServerMessage(
+        '{"type":"tutor.sentence","turn_id":0,"idx":1,"text":"Hi!","emotion":"happy"}',
+      ),
+    ).toEqual({ type: 'tutor.sentence', turn_id: 0, idx: 1, text: 'Hi!', emotion: 'happy' })
+  })
+
+  it('falls back to neutral for an unknown emotion', () => {
+    const msg = parseServerMessage(
+      '{"type":"tutor.sentence","turn_id":0,"idx":0,"text":"Hi","emotion":"smiling"}',
+    )
+    expect(msg).toMatchObject({ emotion: 'neutral' })
   })
 
   it('rejects invalid JSON, non-objects and unknown types', () => {
     expect(parseServerMessage('not json')).toBeNull()
     expect(parseServerMessage('[1,2]')).toBeNull()
     expect(parseServerMessage('null')).toBeNull()
-    expect(parseServerMessage('{"type":"nope"}')).toBeNull()
+    expect(parseServerMessage('{"type":"echo"}')).toBeNull()
     expect(parseServerMessage('{"type":42}')).toBeNull()
   })
 })

@@ -1,0 +1,122 @@
+import asyncio
+from collections.abc import Sequence
+
+import pytest
+
+from app.providers.llm import ChatMessage
+from app.services.tutor import CALL_CONTINUES, CALL_STARTED, SUMMARY_BATCH, Persona, Tutor
+from tests.fakes import FakeProvider, make_client
+
+PERSONA = Persona("Aria", "a 20-year-old woman who is relaxed")
+
+
+def make_tutor(
+    provider: FakeProvider, summarizer: FakeProvider | None = None, history_turns: int = 4
+) -> Tutor:
+    llm, _ = make_client(provider)
+    bg, _ = make_client(summarizer or FakeProvider(default="SUMMARY"), purpose="history_summary")
+    return Tutor(llm=llm, summarizer=bg, persona=PERSONA, history_turns=history_turns)
+
+
+async def collect(tutor: Tutor, text: str | None) -> list[str]:
+    return [s.text async for s in tutor.respond(text)]
+
+
+async def test_opening_turn_sends_call_started_and_persona() -> None:
+    provider = FakeProvider(default="[happy] Hey! [curious] How's it going?")
+    tutor = make_tutor(provider)
+    assert await collect(tutor, None) == ["Hey!", "How's it going?"]
+    system, first = provider.calls[0]
+    assert "You are Aria, a 20-year-old woman who is relaxed." in system["content"]
+    assert "{{" not in system["content"]
+    assert first == {"role": "user", "content": CALL_STARTED}
+    # History keeps the normalized tagged form.
+    assert tutor.history[-1].content == "[happy] Hey! [curious] How's it going?"
+
+
+async def test_history_is_sent_in_order() -> None:
+    provider = FakeProvider()
+    tutor = make_tutor(provider, history_turns=20)
+    await collect(tutor, None)
+    await collect(tutor, "I went to Cancun")
+    await collect(tutor, "It was hot")
+    msgs = provider.calls[-1]
+    roles = [m["role"] for m in msgs]
+    assert roles == ["system", "user", "assistant", "user", "assistant", "user"]
+    assert msgs[3]["content"] == "I went to Cancun"
+    assert msgs[-1]["content"] == "It was hot"
+
+
+async def test_old_turns_are_summarized_and_leave_the_window() -> None:
+    def summarize(messages: Sequence[ChatMessage]) -> str:
+        assert "Learner: my dog is Rocky" in messages[-1]["content"]
+        return "The learner has a dog called Rocky."
+
+    provider = FakeProvider()
+    summarizer = FakeProvider(replies=[summarize])
+    tutor = make_tutor(provider, summarizer, history_turns=4)
+
+    await collect(tutor, "my dog is Rocky")
+    for i in range(SUMMARY_BATCH // 2 + 1):
+        await collect(tutor, f"message {i}")
+    await tutor.wait_for_summary()
+    assert tutor.summary == "The learner has a dog called Rocky."
+
+    await collect(tutor, "what is my dog's name?")
+    msgs = provider.calls[-1]
+    system = msgs[0]["content"]
+    assert "The learner has a dog called Rocky." in system
+    contents = [m["content"] for m in msgs[1:]]
+    assert "my dog is Rocky" not in contents  # now only in the summary
+    assert len([m for m in msgs[1:] if m["content"] != CALL_CONTINUES]) <= 4 + 1
+
+
+async def test_unsummarized_turns_stay_in_the_window_if_the_summary_fails() -> None:
+    def broken(_: Sequence[ChatMessage]) -> str:
+        raise RuntimeError("down")
+
+    provider = FakeProvider()
+    tutor = make_tutor(provider, FakeProvider(default=broken), history_turns=4)  # type: ignore[arg-type]
+    await collect(tutor, "my dog is Rocky")
+    for i in range(4):
+        await collect(tutor, f"message {i}")
+        await tutor.wait_for_summary()
+    await collect(tutor, "and?")
+    assert tutor.summary == ""
+    assert "my dog is Rocky" in [m["content"] for m in provider.calls[-1]]
+
+
+async def test_interrupted_reply_keeps_only_delivered_sentences() -> None:
+    provider = FakeProvider(
+        default="[happy] One. [curious] Two? [sad] Three. [happy] Four!", chunk=2, delay=0.01
+    )
+    tutor = make_tutor(provider)
+    two_delivered = asyncio.Event()
+
+    async def consume() -> None:
+        async for s in tutor.respond("hi"):
+            if s.idx == 1:
+                two_delivered.set()
+
+    task = asyncio.create_task(consume())
+    await asyncio.wait_for(two_delivered.wait(), timeout=2)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert tutor.history[-1].role == "assistant"
+    assert tutor.history[-1].content.startswith("[happy] One. [curious] Two?")
+    assert "Four" not in tutor.history[-1].content
+
+
+async def test_empty_reply_is_retried_once() -> None:
+    provider = FakeProvider(replies=["", "[happy] Sorry, hi!"])
+    tutor = make_tutor(provider)
+    assert await collect(tutor, "hello") == ["Sorry, hi!"]
+    assert len(provider.calls) == 2
+
+
+async def test_two_empty_replies_give_up_without_history() -> None:
+    provider = FakeProvider(replies=["", "   "])
+    tutor = make_tutor(provider)
+    assert await collect(tutor, "hello") == []
+    assert [e.role for e in tutor.history] == ["user"]
