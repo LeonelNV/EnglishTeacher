@@ -1,0 +1,173 @@
+"""The conversational tutor: builds the prompt, streams the reply as tagged sentences
+and keeps the conversation memory (recent turns verbatim + a rolling summary)."""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Literal
+
+from app.emotions import Emotion
+from app.logging_config import turn_id_var
+from app.providers.llm import ChatMessage
+from app.services.llm_client import CallContext, LLMClient
+from app.services.prompts import render_prompt
+from app.services.sentence_parser import Sentence, SentenceParser
+
+log = logging.getLogger(__name__)
+
+CALL_STARTED = "[The call has started.]"
+CALL_CONTINUES = "[The call continues; earlier turns are summarized in your instructions.]"
+NO_PROFILE = "No data yet: this is one of the first conversations. Just get to know the learner."
+# Summarize evicted turns in batches, so the background model isn't called every turn.
+SUMMARY_BATCH = 4
+EMPTY_REPLY_RETRIES = 1
+
+
+@dataclass(frozen=True)
+class Persona:
+    name: str
+    description: str
+
+
+@dataclass
+class HistoryEntry:
+    role: Literal["user", "assistant"]
+    content: str  # assistant entries keep their emotion tags, to reinforce the format
+
+
+class Tutor:
+    """One instance per conversation."""
+
+    def __init__(
+        self,
+        *,
+        llm: LLMClient,
+        summarizer: LLMClient,
+        persona: Persona,
+        history_turns: int,
+        topic: str | None = None,
+        profile_summary: str | None = None,
+        session_id: str | None = None,
+    ) -> None:
+        self._llm = llm
+        self._summarizer = summarizer
+        self._persona = persona
+        self._history_turns = max(2, history_turns)
+        self._topic = topic
+        self._profile_summary = profile_summary
+        self._session_id = session_id
+        self.history: list[HistoryEntry] = []
+        self.summary = ""
+        self._summarized_upto = 0  # history[:_summarized_upto] is covered by `summary`
+        self._summary_task: asyncio.Task[None] | None = None
+
+    # --- prompt -----------------------------------------------------------
+
+    def system_prompt(self) -> str:
+        return render_prompt(
+            "tutor",
+            CHARACTER_NAME=self._persona.name,
+            CHARACTER_PERSONA=self._persona.description,
+            EMOTIONS=", ".join(e.value for e in Emotion),
+            TOPIC=f"The learner chose: {self._topic}." if self._topic else "Free conversation.",
+            PROFILE_SUMMARY=self._profile_summary or NO_PROFILE,
+            SESSION_SUMMARY=self.summary or "Nothing yet.",
+        )
+
+    def _window_start(self) -> int:
+        # Turns leave the window only once the summary covers them.
+        return min(self._summarized_upto, max(0, len(self.history) - self._history_turns))
+
+    def build_messages(self) -> list[ChatMessage]:
+        window = self.history[self._window_start() :]
+        messages: list[ChatMessage] = [{"role": "system", "content": self.system_prompt()}]
+        if not window or window[0].role == "assistant":
+            # Chat APIs expect a user message first.
+            messages.append(
+                {"role": "user", "content": CALL_CONTINUES if self.history else CALL_STARTED}
+            )
+        messages.extend({"role": e.role, "content": e.content} for e in window)
+        return messages
+
+    # --- turns ------------------------------------------------------------
+
+    async def respond(
+        self, user_text: str | None, ctx: CallContext | None = None
+    ) -> AsyncIterator[Sentence]:
+        """Streams the tutor's sentences. `user_text=None` produces the opening greeting.
+
+        Only sentences that were actually yielded are stored in the history, so a
+        reply interrupted by the learner keeps just the part that was delivered.
+        An empty completion (seen occasionally from hosted models) is retried once.
+        """
+        if user_text is not None:
+            self.history.append(HistoryEntry("user", user_text))
+        messages = self.build_messages()
+        delivered: list[Sentence] = []
+        try:
+            for attempt in range(1 + EMPTY_REPLY_RETRIES):
+                parser = SentenceParser()
+                async for delta in self._llm.stream(messages, ctx):
+                    for sentence in parser.feed(delta):
+                        delivered.append(sentence)
+                        yield sentence
+                for sentence in parser.flush():
+                    delivered.append(sentence)
+                    yield sentence
+                if delivered:
+                    break
+                log.warning("empty tutor reply", extra={"attempt": attempt + 1})
+        finally:
+            if delivered:
+                content = " ".join(s.tagged for s in delivered)
+                self.history.append(HistoryEntry("assistant", content))
+            self._maybe_summarize()
+
+    # --- rolling summary ----------------------------------------------------
+
+    def _maybe_summarize(self) -> None:
+        evicted_until = len(self.history) - self._history_turns
+        if evicted_until - self._summarized_upto < SUMMARY_BATCH:
+            return
+        if self._summary_task and not self._summary_task.done():
+            return
+        self._summary_task = asyncio.create_task(self._summarize(evicted_until))
+
+    async def _summarize(self, upto: int) -> None:
+        turn_id_var.set(None)  # runs in the background, not as part of the turn that started it
+        entries = self.history[self._summarized_upto : upto]
+        transcript = "\n".join(
+            f"{'Learner' if e.role == 'user' else self._persona.name}: {e.content}" for e in entries
+        )
+        messages: list[ChatMessage] = [
+            {
+                "role": "system",
+                "content": render_prompt(
+                    "history_summary",
+                    CHARACTER_NAME=self._persona.name,
+                    SUMMARY=self.summary or "(empty)",
+                ),
+            },
+            {"role": "user", "content": f"New part of the conversation:\n{transcript}"},
+        ]
+        try:
+            text = await self._summarizer.complete_text(
+                messages, CallContext(session_id=self._session_id)
+            )
+        except Exception:
+            log.exception("history summary failed; will retry on a later turn")
+            return
+        if text.strip():
+            self.summary = text.strip()
+            self._summarized_upto = upto
+            log.info("history summarized", extra={"upto": upto, "summary_chars": len(self.summary)})
+
+    async def wait_for_summary(self) -> None:
+        if self._summary_task:
+            await asyncio.gather(self._summary_task, return_exceptions=True)
+
+    async def close(self) -> None:
+        if self._summary_task and not self._summary_task.done():
+            self._summary_task.cancel()
+            await asyncio.gather(self._summary_task, return_exceptions=True)
