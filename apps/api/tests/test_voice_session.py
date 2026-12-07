@@ -275,9 +275,11 @@ def test_barge_in_before_any_sentence_arrived_drops_the_whole_reply(
     assert all((t.text, t.interrupted) == ("", True) for t in reply_turns)
 
 
-def hold_client(tmp_path: Path, provider: FakeProvider, stt: FakeSTT, hold_s: float) -> TestClient:
+def hold_client(
+    tmp_path: Path, provider: FakeProvider, stt: FakeSTT, hold_s: float, **settings: Any
+) -> TestClient:
     container = build_container(
-        make_settings(tmp_path, turn_hold_s=hold_s),
+        make_settings(tmp_path, turn_hold_s=hold_s, **settings),
         provider_factory=lambda *a, **k: provider,
         speech=lambda _settings: (stt, FakeTTS()),
     )
@@ -347,3 +349,108 @@ def test_hold_disabled_answers_right_away(
         receive(ws)
         events = receive_until_turn_end(ws)
     assert any(k == "json" and e["type"] == "tutor.sentence" for k, e in events)
+
+
+def test_stt_gets_what_was_said_just_before(
+    tmp_path: Path, provider: FakeProvider, stt: FakeSTT
+) -> None:
+    # Aria's greeting, then the learner's earlier fragment of the same answer.
+    stt.texts = ["Well, right now I'm...", "reading Mistborn."]
+    with (
+        hold_client(tmp_path, provider, stt, hold_s=0.5, whisper_context=True) as client,
+        client.websocket_connect("/ws/session") as ws,
+    ):
+        start(ws)
+        speak(ws)
+        receive(ws)
+        speak(ws)
+        receive_until_turn_end(ws)
+        speak(ws)  # next answer: the context starts over from Aria's new reply
+        receive_until_turn_end(ws)
+    assert stt.contexts == [
+        "Hey! How are you?",
+        "Hey! How are you? Well, right now I'm...",
+        "Hey! How are you?",
+    ]
+
+
+def test_stt_context_only_has_what_the_learner_heard(
+    tmp_path: Path, provider: FakeProvider, stt: FakeSTT
+) -> None:
+    with (
+        hold_client(tmp_path, provider, stt, hold_s=0, whisper_context=True) as client,
+        client.websocket_connect("/ws/session") as ws,
+    ):
+        ready = ws.receive_json()
+        assert ready["type"] == "session.ready"
+        ws.send_json({"type": "session.start"})
+        receive_until_turn_end(ws)
+        # Interrupted after hearing the first sentence of the greeting.
+        ws.send_json({"type": "user.speech_start", "turn_id": 0, "played_idx": 0})
+        ws.send_bytes(AUDIO)
+        ws.send_json({"type": "user.speech_end", "client_ts": 0})
+        receive_until_turn_end(ws)
+    assert stt.contexts == ["Hey!"]
+
+
+def test_stt_context_is_off_by_default(client: TestClient, stt: FakeSTT) -> None:
+    with client.websocket_connect("/ws/session") as ws:
+        start(ws)
+        speak(ws)
+        receive_until_turn_end(ws)
+    assert stt.contexts == [""]
+
+
+def test_saved_audio_keeps_the_context_even_when_whisper_does_not_use_it(
+    tmp_path: Path, provider: FakeProvider
+) -> None:
+    from app.services.audio_log import read_manifest
+
+    stt = FakeSTT()
+    container = build_container(
+        make_settings(
+            tmp_path, whisper_context=False, save_audio=True, audio_dir=str(tmp_path / "a")
+        ),
+        provider_factory=lambda *a, **k: provider,
+        speech=lambda _settings: (stt, FakeTTS()),
+    )
+    with TestClient(create_app(container)) as client, client.websocket_connect("/ws/session") as ws:
+        session_id, _ = start(ws)
+        speak(ws)
+        receive_until_turn_end(ws)
+    [record] = read_manifest(tmp_path / "a" / session_id)
+    assert stt.contexts == [""]
+    assert (record["context"], record["context_used"]) == ("Hey! How are you?", False)
+
+
+def test_save_audio_keeps_each_turn_with_its_transcript(
+    tmp_path: Path, provider: FakeProvider
+) -> None:
+    from app.services.audio_log import read_manifest, read_wav
+
+    stt = FakeSTT(["I went to the lake."])
+    audio_dir = tmp_path / "audio"
+    container = build_container(
+        make_settings(tmp_path, save_audio=True, audio_dir=str(audio_dir), whisper_context=True),
+        provider_factory=lambda *a, **k: provider,
+        speech=lambda _settings: (stt, FakeTTS()),
+    )
+    with TestClient(create_app(container)) as client, client.websocket_connect("/ws/session") as ws:
+        session_id, _ = start(ws)
+        speak(ws)
+        receive_until_turn_end(ws)
+
+    session_dir = audio_dir / session_id
+    [record] = read_manifest(session_dir)
+    assert record["file"] == "001.wav"
+    assert record["text"] == "I went to the lake."
+    assert record["context"] == "Hey! How are you?"
+    assert read_wav(session_dir / "001.wav") == AUDIO
+
+
+def test_audio_is_not_saved_by_default(client: TestClient, tmp_path: Path) -> None:
+    with client.websocket_connect("/ws/session") as ws:
+        start(ws)
+        speak(ws)
+        receive_until_turn_end(ws)
+    assert not list(tmp_path.rglob("*.wav"))

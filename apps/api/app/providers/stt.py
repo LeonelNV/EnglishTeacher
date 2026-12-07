@@ -34,8 +34,12 @@ class Transcript:
 class STTProvider(Protocol):
     name: str
 
-    async def transcribe(self, pcm16: bytes) -> Transcript:
-        """`pcm16`: mono 16 kHz little-endian. Empty text means nothing intelligible."""
+    async def transcribe(self, pcm16: bytes, context: str = "") -> Transcript:
+        """`pcm16`: mono 16 kHz little-endian. Empty text means nothing intelligible.
+
+        `context`: what was said just before (Aria's last words, the learner's earlier
+        fragments). It helps with names and topic words: "Mistborn", "cousins".
+        """
         ...
 
 
@@ -52,20 +56,20 @@ class WhisperSTT:
         self._model: Any = WhisperModel(model, device=device, compute_type=compute_type)
         # One transcription at a time: the GPU is shared with TTS (and maybe the LLM).
         self._lock = asyncio.Lock()
-        self._label = f"{model}/{device}/{compute_type}"
+        self.label = f"{model}/{device}/{compute_type}"
         log.info(
             "stt loaded",
-            extra={"model": self._label, "ms": round((time.perf_counter() - start) * 1000)},
+            extra={"model": self.label, "ms": round((time.perf_counter() - start) * 1000)},
         )
 
     def warm_up(self) -> None:
-        self._transcribe_sync(bytes(STT_SAMPLE_RATE))  # 0.5 s of silence
+        self.transcribe_sync(bytes(STT_SAMPLE_RATE))  # 0.5 s of silence
 
-    async def transcribe(self, pcm16: bytes) -> Transcript:
+    async def transcribe(self, pcm16: bytes, context: str = "") -> Transcript:
         async with self._lock:
-            return await asyncio.to_thread(self._transcribe_sync, pcm16)
+            return await asyncio.to_thread(self.transcribe_sync, pcm16, context)
 
-    def _transcribe_sync(self, pcm16: bytes) -> Transcript:
+    def transcribe_sync(self, pcm16: bytes, context: str = "") -> Transcript:
         samples = pcm16_to_float32(pcm16)
         segments, _info = self._model.transcribe(
             samples,
@@ -74,6 +78,7 @@ class WhisperSTT:
             word_timestamps=True,
             condition_on_previous_text=False,
             vad_filter=False,  # the browser already cut the turn with its own VAD
+            initial_prompt=context or None,
         )
         texts: list[str] = []
         words: list[Word] = []

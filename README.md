@@ -196,6 +196,12 @@ Las dos versiones recuerdan los datos del turno 1 en el turno 10. `base.en` tran
 - **Barge-in:** el volumen baja en el primer frame con voz y el audio se detiene 190 ms después, al confirmarse la voz; el servidor cancela la respuesta en ~10 ms. La oración que no sonó desaparece del historial.
 - **Meta de < 1.5 s:** el servidor la cumple (1.38 s con `small.en`), la experiencia completa no: al tiempo del servidor se suma el silencio que el VAD espera para saber que el turno terminó. En el navegador además el STT fue más lento que en el benchmark (444-506 ms con `base.en`), porque el audio incluye el relleno y el silencio final, y el navegador compite por la CPU.
 - **Docker con GPU** (`docker-compose.gpu.yml`): misma latencia que en Windows nativo (~2.0-2.3 s percibidos con `small.en`), ~1.3 GB de VRAM para Whisper y Kokoro. La imagen de la API pesa ~7 GB (torch y las librerías de CUDA).
+- **Evaluar el STT con tu voz** ([stt_eval.py](apps/api/scripts/stt_eval.py)):
+  1. Con `SAVE_AUDIO=true`, cada turno de voz se guarda en `data/audio/<sesión>/` (WAV + `manifest.jsonl`, con el contexto que tenía Whisper). No sale de tu máquina.
+  2. `uv run --group speech python -m scripts.stt_eval refs` crea `references.tsv` con lo que transcribió el servidor. Corrige las líneas mal transcritas con lo que dijiste realmente; `?` omite un turno.
+  3. `uv run --group speech python -m scripts.stt_eval run -v` compara modelos con y sin contexto (WER, latencia, VRAM) y muestra cada turno con errores.
+
+  Latencia en esta GPU (int8, turnos de 1.5-11 s): `small.en` ~400 ms, `distil-large-v3` y `large-v3-turbo` ~1.2 s con ~0.5 GB más de VRAM. Los modelos grandes agregarían ~0.8 s a cada respuesta.
 - **Llamadas reales (fase 2b):** con 600 ms de silencio, las pausas del aprendiz partían cada respuesta en 2-4 fragmentos, y dos veces Aria empezó a hablar a media frase ("so right now I'm..."). Por eso el silencio subió a 900 ms y se agregó la espera para turnos incompletos.
 - **Whisper corrige errores**: "I goed" se transcribe "I go". Es importante para el analizador de la fase 4.
 

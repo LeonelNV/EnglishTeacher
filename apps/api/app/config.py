@@ -58,7 +58,14 @@ class Settings(BaseSettings):
     tts_voice: str = "af_heart"
     tts_speed: float = 1.0
     tts_device: Literal["cuda", "cpu"] = "cuda"
+    # Give Whisper what was said just before (Aria's last words, the learner's earlier
+    # fragments of the same answer) to help with names and topic words. Off until
+    # scripts/stt_eval.py shows it helps: a prompt can also make Whisper invent words.
+    whisper_context: bool = False
+    # Keep the learner's audio of each voice turn (16 kHz WAV + manifest) for STT
+    # evaluation (scripts/stt_eval.py) and later pronunciation work. Local only.
     save_audio: bool = False
+    audio_dir: str = "./data/audio"
     # If a transcript sounds unfinished ("so right now I'm..."), wait until this many
     # seconds after the end of speech for the learner to go on (0 disables).
     turn_hold_s: float = 1.5
