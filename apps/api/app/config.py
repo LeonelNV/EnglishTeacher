@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     tutor_reasoning_effort: str = ""
     tutor_temperature: float = 0.8
     tutor_max_tokens: int = 400
+    # Retry once if the first token takes longer than this (seconds; 0 disables).
+    tutor_first_token_timeout_s: float = 4.0
 
     # Analyzer LLM (also runs background tasks such as the rolling history summary)
     analyzer_provider: LLMProvider = "openai_compatible"
@@ -46,12 +48,16 @@ class Settings(BaseSettings):
     aws_region: str = "us-east-1"
     aws_profile: str = ""
 
-    # Speech
-    stt_provider: Literal["local", "openai"] = "local"
+    # Speech. "none" disables voice (text chat still works); the speech models need
+    # `uv sync --group speech`.
+    stt_provider: Literal["local", "none"] = "local"
     whisper_model: str = "small.en"
     whisper_device: Literal["cuda", "cpu"] = "cuda"
     whisper_compute_type: str = "int8"
+    tts_provider: Literal["kokoro", "none"] = "kokoro"
     tts_voice: str = "af_heart"
+    tts_speed: float = 1.0
+    tts_device: Literal["cuda", "cpu"] = "cuda"
     save_audio: bool = False
 
     # Character

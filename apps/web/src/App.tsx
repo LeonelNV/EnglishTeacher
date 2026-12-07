@@ -1,5 +1,5 @@
-import { ChatPage } from './chat/ChatPage'
+import { CallPage } from './call/CallPage'
 
 export default function App() {
-  return <ChatPage />
+  return <CallPage />
 }

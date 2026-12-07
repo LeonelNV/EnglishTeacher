@@ -1,82 +1,111 @@
 import { useEffect, useReducer, useRef, useState, type SubmitEvent } from 'react'
 
 import { EMOTION_STYLE } from '../avatar/emotionStyle'
-import { SessionClient } from '../ws/client'
-import { chatReducer, initialChatState, type ChatEntry } from './chatReducer'
+import type { Emotion } from '../avatar/emotions'
+import {
+  callPhase,
+  callReducer,
+  initialCallState,
+  type CallPhase,
+  type ChatEntry,
+} from './callReducer'
+import { VoiceCall } from './voiceCall'
 
 const MAX_MESSAGE = 1000
 
-/** Phase 1: provisional text chat with the tutor. Replaced by the voice call in phase 2. */
-export function ChatPage() {
-  const [state, dispatch] = useReducer(chatReducer, initialChatState)
-  const clientRef = useRef<SessionClient | null>(null)
+const PHASE_LABEL: Record<CallPhase, string> = {
+  listening: 'Listening',
+  user_speaking: 'You are speaking',
+  thinking: 'Thinking…',
+  speaking: 'Speaking',
+}
+
+const PHASE_STYLE: Record<CallPhase, string> = {
+  listening: 'bg-emerald-100 text-emerald-800',
+  user_speaking: 'bg-sky-100 text-sky-800',
+  thinking: 'bg-amber-100 text-amber-800',
+  speaking: 'bg-violet-100 text-violet-800',
+}
+
+/** Voice call with the tutor. The avatar placeholder becomes the real avatar in phase 3. */
+export function CallPage() {
+  const [state, dispatch] = useReducer(callReducer, initialCallState)
+  const stateRef = useRef(state)
+  const callRef = useRef<VoiceCall | null>(null)
   const listEndRef = useRef<HTMLDivElement | null>(null)
   const [topic, setTopic] = useState('')
   const [draft, setDraft] = useState('')
+  const [showTranscript, setShowTranscript] = useState(true)
+  const [muted, setMuted] = useState(false)
 
   useEffect(() => {
+    stateRef.current = state
+  }, [state])
+
+  useEffect(() => {
+    // Loads a local tutor model (Ollama) before the call starts; a no-op for cloud models.
+    void fetch('/api/warmup', { method: 'POST' }).catch(() => undefined)
     return () => {
-      clientRef.current?.close()
+      void callRef.current?.close()
     }
   }, [])
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [state.entries, state.waitingForTutor])
+  }, [state.entries])
 
   function startCall(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    const chosenTopic = topic.trim()
     dispatch({ type: 'call.connecting' })
-    const client: SessionClient = new SessionClient({
-      onStatus: (status) => {
-        if (status === 'open') {
-          client.send({ type: 'session.start', ...(chosenTopic ? { topic: chosenTopic } : {}) })
-        } else if (status === 'closed') {
-          dispatch({ type: 'call.closed' })
-        }
-      },
-      onMessage: (msg) => {
-        dispatch({ type: 'server', msg })
-      },
-    })
-    clientRef.current = client
-  }
-
-  function hangUp() {
-    clientRef.current?.send({ type: 'session.end' })
+    setMuted(false)
+    callRef.current = new VoiceCall(dispatch, () => stateRef.current, topic.trim())
   }
 
   function sendMessage(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const text = draft.trim()
-    if (!text || !clientRef.current) return
-    clientRef.current.send({ type: 'user.text', text })
-    dispatch({ type: 'user.sent' })
+    if (!text || !callRef.current) return
+    callRef.current.sendText(text)
     setDraft('')
   }
 
+  function toggleMute() {
+    const next = !muted
+    setMuted(next)
+    void callRef.current?.setMuted(next)
+  }
+
+  const phase = callPhase(state)
   const inCall = state.status === 'active' || state.status === 'connecting'
-  const last = state.entries.at(-1)
-  const showTyping = state.waitingForTutor && !(last?.kind === 'tutor' && !last.done)
+  const voiceIn = state.audio?.input ?? false
 
   return (
     <main className="mx-auto flex h-screen max-w-3xl flex-col px-4 py-6">
-      <header className="mb-4 flex items-center justify-between">
+      <header className="mb-4 flex items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Aria</h1>
-          <p className="text-sm text-slate-500">
-            Text chat (provisional) · voice arrives in phase 2
-          </p>
+          <p className="text-sm text-slate-500">Voice English tutor</p>
         </div>
         {inCall && (
-          <button
-            type="button"
-            onClick={hangUp}
-            className="rounded-full bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700"
-          >
-            Hang up
-          </button>
+          <div className="flex items-center gap-2">
+            {voiceIn && (
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-pressed={muted}
+                className="rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {muted ? 'Unmute' : 'Mute'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => callRef.current?.hangUp()}
+              className="rounded-full bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700"
+            >
+              Hang up
+            </button>
+          </div>
         )}
       </header>
 
@@ -89,14 +118,41 @@ export function ChatPage() {
         />
       ) : (
         <>
+          <section className="flex flex-col items-center gap-3 py-4" aria-live="polite">
+            <AvatarPlaceholder emotion={currentEmotion(state.entries, state.tutorAudio)} />
+            <span
+              className={`rounded-full px-3 py-1 text-sm font-medium ${PHASE_STYLE[phase]}`}
+              data-testid="call-phase"
+            >
+              {muted && phase === 'listening' ? 'Muted' : PHASE_LABEL[phase]}
+            </span>
+            {state.audio && !state.audio.input && (
+              <p className="text-sm text-slate-500">
+                Voice input is off on the server: type below.
+              </p>
+            )}
+          </section>
+
+          <div className="mb-2 flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setShowTranscript(!showTranscript)
+              }}
+              className="text-sm text-slate-500 underline-offset-2 hover:underline"
+            >
+              {showTranscript ? 'Hide transcript' : 'Show transcript'}
+            </button>
+          </div>
+
           <section
-            aria-label="Conversation"
+            aria-label="Transcript"
             className="flex-1 space-y-3 overflow-y-auto rounded-2xl bg-slate-50 p-4"
           >
-            {state.entries.map((entry) => (
-              <Message key={`${entry.kind}-${String(entry.turnId)}`} entry={entry} />
-            ))}
-            {showTyping && <p className="text-sm text-slate-400">Aria is typing…</p>}
+            {showTranscript &&
+              state.entries.map((entry) => (
+                <Message key={`${entry.kind}-${String(entry.turnId)}`} entry={entry} />
+              ))}
             <div ref={listEndRef} />
           </section>
 
@@ -126,7 +182,7 @@ export function ChatPage() {
               }}
               maxLength={MAX_MESSAGE}
               disabled={state.status !== 'active'}
-              placeholder="Write in English…"
+              placeholder={voiceIn ? 'Or type in English…' : 'Write in English…'}
               aria-label="Message"
               className="flex-1 rounded-xl border border-slate-300 px-4 py-3 focus:border-slate-500 focus:outline-none"
             />
@@ -141,6 +197,28 @@ export function ChatPage() {
         </>
       )}
     </main>
+  )
+}
+
+function currentEmotion(
+  entries: ChatEntry[],
+  playing: { turnId: number; idx: number } | null,
+): Emotion {
+  if (!playing) return 'neutral'
+  const entry = entries.find((e) => e.kind === 'tutor' && e.turnId === playing.turnId)
+  if (entry?.kind !== 'tutor') return 'neutral'
+  return entry.sentences.find((s) => s.idx === playing.idx)?.emotion ?? 'neutral'
+}
+
+function AvatarPlaceholder({ emotion }: { emotion: Emotion }) {
+  return (
+    <div
+      className="flex h-40 w-40 items-center justify-center rounded-full bg-slate-100 text-7xl shadow-inner"
+      aria-label={`Aria looks ${emotion}`}
+      role="img"
+    >
+      {EMOTION_STYLE[emotion].face}
+    </div>
   )
 }
 
@@ -174,6 +252,9 @@ function StartPanel(props: {
       >
         Start call
       </button>
+      <p className="text-center text-xs text-slate-500">
+        Use headphones: from speakers, Aria can hear herself and stop talking.
+      </p>
     </form>
   )
 }
@@ -205,6 +286,7 @@ function Message({ entry }: { entry: ChatEntry }) {
             {s.text}
           </span>
         ))}
+        {entry.interrupted && <span className="text-slate-400"> …</span>}
       </p>
     </div>
   )

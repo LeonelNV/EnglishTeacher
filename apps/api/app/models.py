@@ -23,12 +23,19 @@ class Turn(SQLModel, table=True):
     # Position within the session; also the `turn_id` used in the WebSocket protocol.
     idx: int
     role: str  # "user" | "assistant"
+    # Assistant turns cut by barge-in keep only the sentences the learner heard.
     text: str
+    interrupted: bool = False
     created_at: datetime = Field(default_factory=utcnow)
 
 
 class TurnMetrics(SQLModel, table=True):
-    """Latency per assistant turn (ms). STT/TTS columns are filled from phase 2."""
+    """Latency per assistant turn (ms).
+
+    `end_to_first_audio_ms` is measured on the server: from receiving the learner's
+    audio to sending the first audio frame. `client_end_to_audio_ms` is what the
+    browser reports: from its end-of-speech event to the first sound playing.
+    """
 
     turn_id: int = Field(foreign_key="turn.id", primary_key=True)
     stt_ms: float | None = None
@@ -36,6 +43,7 @@ class TurnMetrics(SQLModel, table=True):
     llm_first_sentence_ms: float | None = None
     tts_first_audio_ms: float | None = None
     end_to_first_audio_ms: float | None = None
+    client_end_to_audio_ms: float | None = None
 
 
 class LLMCall(SQLModel, table=True):

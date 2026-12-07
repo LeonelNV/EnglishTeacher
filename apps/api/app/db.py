@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import Engine, func
+from sqlalchemy import Engine, func, inspect, text
 from sqlmodel import Session as DBSession
 from sqlmodel import SQLModel, create_engine, select
 
@@ -19,7 +19,35 @@ def make_engine(database_url: str) -> Engine:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(database_url, connect_args=connect_args)
     SQLModel.metadata.create_all(engine)
+    _add_missing_columns(engine)
     return engine
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    """Minimal forward migration: adds new nullable/defaulted columns to existing tables.
+
+    `create_all` only creates missing tables. Until the schema needs real migrations
+    (renames, type changes), this keeps an existing database usable after an upgrade.
+    """
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table in SQLModel.metadata.sorted_tables:
+            if not inspector.has_table(table.name):
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name in existing:
+                    continue
+                ddl_type = column.type.compile(dialect=engine.dialect)
+                default = ""
+                if column.default is not None and column.default.is_scalar:
+                    value = getattr(column.default, "arg", None)
+                    default = f" DEFAULT {int(value) if isinstance(value, bool) else value!r}"
+                conn.execute(
+                    text(
+                        f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {ddl_type}{default}'
+                    )
+                )
 
 
 class Store:
@@ -50,10 +78,29 @@ class Store:
             assert turn.id is not None
             return turn.id
 
+    def update_turn(self, turn_id: int, text: str, *, interrupted: bool) -> None:
+        with self._db() as db:
+            turn = db.get(Turn, turn_id)
+            if turn is not None:
+                turn.text = text
+                turn.interrupted = interrupted
+                db.commit()
+
     def add_turn_metrics(self, metrics: TurnMetrics) -> None:
         with self._db() as db:
             db.add(metrics)
             db.commit()
+
+    def set_client_latency(self, turn_id: int, ms: float) -> None:
+        with self._db() as db:
+            metrics = db.get(TurnMetrics, turn_id)
+            if metrics is not None:
+                metrics.client_end_to_audio_ms = ms
+                db.commit()
+
+    def turn_metrics(self, turn_id: int) -> TurnMetrics | None:
+        with self._db() as db:
+            return db.get(TurnMetrics, turn_id)
 
     def add_llm_call(self, call: LLMCall) -> None:
         with self._db() as db:

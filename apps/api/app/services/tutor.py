@@ -49,6 +49,7 @@ class Tutor:
         topic: str | None = None,
         profile_summary: str | None = None,
         session_id: str | None = None,
+        first_token_timeout: float = 0,
     ) -> None:
         self._llm = llm
         self._summarizer = summarizer
@@ -57,6 +58,7 @@ class Tutor:
         self._topic = topic
         self._profile_summary = profile_summary
         self._session_id = session_id
+        self._first_token_timeout = first_token_timeout
         self.history: list[HistoryEntry] = []
         self.summary = ""
         self._summarized_upto = 0  # history[:_summarized_upto] is covered by `summary`
@@ -92,26 +94,56 @@ class Tutor:
 
     # --- turns ------------------------------------------------------------
 
+    def add_user_message(self, text: str) -> None:
+        """Records what the learner said. Several in a row are fine: the learner may keep
+        talking before the tutor answers; `respond(None)` then answers all of them."""
+        self.history.append(HistoryEntry("user", text))
+
+    def trim_last_reply(self, heard: list[Sentence]) -> None:
+        """Barge-in: keeps only the sentences of the latest reply that the learner heard."""
+        for i in range(len(self.history) - 1, -1, -1):
+            if self.history[i].role == "assistant":
+                if heard:
+                    self.history[i].content = " ".join(s.tagged for s in heard)
+                elif i >= self._summarized_upto:
+                    del self.history[i]
+                else:  # already summarized: keep the indexes stable
+                    self.history[i].content = ""
+                return
+
     async def respond(
         self, user_text: str | None, ctx: CallContext | None = None
     ) -> AsyncIterator[Sentence]:
-        """Streams the tutor's sentences. `user_text=None` produces the opening greeting.
+        """Streams the tutor's sentences. `user_text=None` answers what is already in the
+        history (or produces the opening greeting when it is empty).
 
         Only sentences that were actually yielded are stored in the history, so a
         reply interrupted by the learner keeps just the part that was delivered.
-        An empty completion (seen occasionally from hosted models) is retried once.
+        An empty completion (seen occasionally from hosted models) is retried once, and so
+        is a first attempt whose first token takes longer than `first_token_timeout`
+        (hosted models occasionally stall for 10-20 s before answering).
         """
         if user_text is not None:
-            self.history.append(HistoryEntry("user", user_text))
+            self.add_user_message(user_text)
         messages = self.build_messages()
         delivered: list[Sentence] = []
         try:
             for attempt in range(1 + EMPTY_REPLY_RETRIES):
                 parser = SentenceParser()
-                async for delta in self._llm.stream(messages, ctx):
-                    for sentence in parser.feed(delta):
-                        delivered.append(sentence)
-                        yield sentence
+                stream = self._llm.stream(messages, ctx)
+                if attempt == 0 and self._first_token_timeout > 0:
+                    stream = _first_token_guard(stream, self._first_token_timeout)
+                try:
+                    async for delta in stream:
+                        for sentence in parser.feed(delta):
+                            delivered.append(sentence)
+                            yield sentence
+                except TimeoutError:
+                    log.warning(
+                        "slow first token; retrying",
+                        extra={"timeout_s": self._first_token_timeout},
+                    )
+                    continue
                 for sentence in parser.flush():
                     delivered.append(sentence)
                     yield sentence
@@ -171,3 +203,16 @@ class Tutor:
         if self._summary_task and not self._summary_task.done():
             self._summary_task.cancel()
             await asyncio.gather(self._summary_task, return_exceptions=True)
+
+
+async def _first_token_guard(stream: AsyncIterator[str], limit_s: float) -> AsyncIterator[str]:
+    """Raises TimeoutError if the first delta takes longer than `limit_s` seconds."""
+    iterator = aiter(stream)
+    try:
+        async with asyncio.timeout(limit_s):
+            first = await anext(iterator)
+    except StopAsyncIteration:
+        return
+    yield first
+    async for delta in iterator:
+        yield delta

@@ -2,21 +2,28 @@
 
 Tutor de inglés por voz con avatar 2D. El usuario conversa en inglés como en una llamada; el personaje (Aria) responde en tiempo casi real y cambia de expresión según lo que dice. En paralelo, un analizador detecta errores de gramática, vocabulario y fluidez, y actualiza un perfil de aprendizaje que guía las siguientes conversaciones.
 
-> **Estado:** Fase 1 (conversación en texto). Chat de texto provisional con Aria por streaming, con etiquetas de emoción por oración y memoria de la conversación. Ver el [plan de la v1](PLAN_V1.md).
+> **Estado:** Fase 2 (voz). Llamada por voz con Aria: detección de voz en el navegador, Whisper y Kokoro locales en la GPU, respuesta oración por oración e interrupción (barge-in). El avatar sigue siendo un placeholder hasta la fase 3. Ver el [plan de la v1](PLAN_V1.md).
 
 ## Arquitectura
 
 ```
-Navegador (React + Vite)  ──  WebSocket /ws/session  ──  FastAPI
-  chat (fase 1) → voz + avatar                            Tutor ─ LLMClient ─ proveedor (Gemini, Ollama, …)
-                                                            │       └ costo, presupuesto, registro de llamadas
-                                                            └ SentenceParser: oraciones + emoción en streaming
+Navegador (React + Vite)                 WebSocket /ws/session              FastAPI
+  micrófono → VAD (Silero, wasm) ── PCM16 16 kHz del turno ──────────►  STT (faster-whisper, GPU)
+                                                                           │ texto
+                                                                           ▼
+                                                                        Tutor ─ LLMClient ─ proveedor
+                                                                           │ oraciones + emoción (streaming)
+  cola de audio por oración ◄── tutor.sentence + audio PCM16 24 kHz ◄──  TTS (Kokoro, GPU), una por oración
 ```
 
-- **Streaming por oración.** El tutor escribe `[happy] That sounds amazing! [curious] What did you do there?`. El [parser](apps/api/app/services/sentence_parser.py) emite cada oración en cuanto se completa, con su emoción, para que en la fase 2 el TTS empiece a hablar mientras el LLM sigue generando.
+- **Streaming por oración.** El tutor escribe `[happy] That sounds amazing! [curious] What did you do there?`. El [parser](apps/api/app/services/sentence_parser.py) emite cada oración en cuanto se completa, con su emoción; Kokoro la sintetiza y se envía mientras el LLM sigue generando la siguiente.
 - **Proveedores intercambiables.** Los servicios nunca llaman a un SDK directamente: pasan por [`LLMProvider`](apps/api/app/providers/llm.py). Tutor y analizador se configuran por separado en el `.env`.
 - **Memoria.** Se envían al modelo los últimos `HISTORY_TURNS` mensajes; los que salen de esa ventana se resumen en segundo plano con el modelo del analizador. Un turno solo sale de la ventana cuando el resumen ya lo cubre.
-- **Interrupción.** Un mensaje nuevo mientras Aria responde cancela la respuesta en curso, y solo lo que alcanzó a entregarse queda en el historial (base del barge-in de la fase 2).
+- **Voz.** El VAD del navegador ([mic.ts](apps/web/src/audio/mic.ts)) corta el turno tras 600 ms de silencio y lo envía como un solo bloque PCM16. En el servidor, [ws/session.py](apps/api/app/ws/session.py) encadena STT → tutor → TTS; el texto de cada oración llega antes que su audio. Formatos en [audio.py](apps/api/app/audio.py).
+- **Barge-in.** En cuanto el VAD oye algo, el volumen de Aria baja; cuando confirma voz (250 ms), el audio se detiene y el cliente envía `user.speech_start` con la última oración que alcanzó a sonar. El servidor cancela LLM y TTS y quita del historial (y de la base, `Turn.interrupted`) lo que no se escuchó.
+- **Pausas del aprendiz.** Si vuelve a hablar mientras se transcribe lo anterior, el servidor guarda esa parte y responde a las dos juntas cuando termina; si vuelve a hablar mientras Aria ya genera, la respuesta se cancela y la siguiente cubre ambas partes.
+- **Primer token lento.** Los modelos en la nube a veces tardan 10-20 s en empezar. Si el primer token no llega en `TUTOR_FIRST_TOKEN_TIMEOUT_S` (4 s), se cancela y se reintenta una vez.
+- **Métricas por turno** (`TurnMetrics`): STT, primer token y primera oración del LLM, TTS de la primera oración, fin del turno → primer audio en el servidor, y la latencia que reporta el navegador (`client.metrics`: su fin de voz → primer sonido).
 - **Costo y presupuesto.** Cada llamada queda registrada (`LLMCall`: proveedor, modelo, tokens, latencia, costo estimado con [pricing.toml](apps/api/app/pricing.toml)). Si una respuesta se corta, los tokens se estiman, porque también se cobran. Las llamadas de pago se detienen al llegar a `LLM_BUDGET_USD - LLM_BUDGET_MARGIN_USD`; el gasto actual está en `GET /api/budget`.
 
 En Docker, `web` (nginx) sirve el frontend y redirige `/api` y `/ws` al servicio `api`, así que el navegador habla siempre con un solo origen. En desarrollo hace lo mismo el proxy de Vite.
@@ -26,12 +33,15 @@ En Docker, `web` (nginx) sirve el frontend y redirige `/api` y `/ws` al servicio
 ```
 apps/
   api/   FastAPI · Python 3.11 · uv · SQLModel · ruff · mypy · pytest
-    app/providers/   interfaz de LLM e implementaciones
+    app/providers/   LLM, STT (faster-whisper) y TTS (Kokoro)
     app/services/    tutor, parser, cliente de LLM, precios, prompts
+    app/ws/          sesión WebSocket (pipeline de voz, barge-in) y protocolo
     app/prompts/     prompts en Markdown (tutor.md, history_summary.md)
-    scripts/         benchmark del tutor y conversación de prueba
+    scripts/         benchmarks del tutor y de voz, conversación de prueba
   web/   React · Vite · TypeScript strict · Tailwind · ESLint · Prettier · Vitest
-docker-compose.yml
+    src/audio/       VAD, reproductor por oración, PCM
+    src/call/        página de la llamada, estado y VoiceCall
+docker-compose.yml       docker-compose.gpu.yml (GPU para Whisper y Kokoro)
 .env.example
 ```
 
@@ -48,22 +58,24 @@ docker-compose.yml
    **Con Docker** (requiere Docker; en Windows, Docker Desktop con WSL2)
 
    ```bash
-   docker compose up --build
+   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
    ```
 
-   Abre http://localhost:8080.
+   Abre http://localhost:8080. La imagen de la API pesa varios GB (torch con CUDA) y el primer arranque descarga Whisper y Kokoro a `apps/api/models/`. Sin GPU NVIDIA, usa solo `docker-compose.yml` y pon `WHISPER_DEVICE=cpu` y `TTS_DEVICE=cpu` en `.env` (funciona, pero mucho más lento).
 
    **En local** (requiere [uv](https://docs.astral.sh/uv/) y Node.js 26)
 
    ```bash
    # Terminal 1 — API en http://localhost:8000
-   cd apps/api && uv sync && uv run uvicorn app.main:app --reload
+   cd apps/api && uv sync --group speech && uv run --group speech uvicorn app.main:app --reload
 
    # Terminal 2 — web en http://localhost:5173
    cd apps/web && npm install && npm run dev
    ```
 
 Docker y la API local comparten la misma base SQLite (`apps/api/data/tutor.db`), así que el historial y el registro de gasto son uno solo.
+
+Usa **audífonos** en Chrome o Edge: con bocinas, el micrófono puede oír a Aria y cortarla. Sin el grupo `speech` (o con `STT_PROVIDER=none` y `TTS_PROVIDER=none`) la app funciona como chat de texto.
 
 ### Usar un modelo local (Ollama)
 
@@ -148,6 +160,43 @@ El proveedor `anthropic` (API directa de Claude) está probado solo con mocks po
 
 Gasto real total registrado en el ledger hasta esta fase: **~$0.02** de $5.
 
+## Resultados de la fase 2 (voz)
+
+Medido en la GTX 1660 Super, con Gemini 3.5 Flash-Lite como tutor. La voz del aprendiz es Kokoro (`am_adam`) diciendo las frases de la conversación de aceptación, con sus errores.
+
+**STT** (faster-whisper, 4 frases, greedy, con timestamps por palabra):
+
+| Modelo | int8 | float16 |
+|---|---|---|
+| small.en | 458 ms | 1074 ms |
+| base.en | **188 ms** | 317 ms |
+
+En esta GPU int8 es el más rápido. Los timestamps por palabra (que usará la fase 4) cuestan ~10 ms. Kokoro tarda **110-150 ms** por oración. VRAM de Whisper `small.en` + Kokoro: **~1.0 GB**.
+
+**Conversación de 10 turnos por WebSocket** ([scripts/voice_bench.py](apps/api/scripts/voice_bench.py)), latencias del servidor desde que recibe el turno hasta que envía el primer audio:
+
+| Whisper | STT p50 | LLM 1.ª oración p50 | TTS p50 | Fin del turno → primer audio p50 / p95 |
+|---|---|---|---|---|
+| small.en | 624 ms | 563 ms | 150 ms | **1378 ms** / 11659 ms* |
+| base.en | 233 ms | 554 ms | 132 ms | **917 ms** / 1161 ms |
+
+\* Un turno en que Gemini tardó 18.8 s en dar el primer token. Por eso existe ahora el reintento por primer token lento.
+
+Las dos versiones recuerdan los datos del turno 1 en el turno 10. `base.en` transcribió peor una frase ("We may be go" en vez de "We maybe go").
+
+**En el navegador** (Edge con un micrófono falso que reproduce un WAV del aprendiz; se mide desde que termina la voz en el audio hasta que suena la respuesta):
+
+| Configuración | Silencio de fin de turno | Fin del turno (VAD) → primer sonido | Fin de la voz → primer sonido |
+|---|---|---|---|
+| small.en, 600 ms | ~545 ms | 1350-1800 ms | **~1.9-2.3 s** |
+| base.en, 600 ms | ~545 ms | ~1225 ms | **~1.8 s** |
+| base.en, 400 ms | ~350 ms | ~1245 ms | **~1.6 s**, pero corta el turno en pausas cortas |
+
+- **Barge-in:** el volumen baja en el primer frame con voz y el audio se detiene 190 ms después, al confirmarse la voz; el servidor cancela la respuesta en ~10 ms. La oración que no sonó desaparece del historial.
+- **Meta de < 1.5 s:** el servidor la cumple (1.38 s con `small.en`), la experiencia completa no: al tiempo del servidor se suma el silencio que el VAD espera para saber que el turno terminó. En el navegador además el STT fue más lento que en el benchmark (444-506 ms con `base.en`), porque el audio incluye el relleno y el silencio final, y el navegador compite por la CPU.
+- **Docker con GPU** (`docker-compose.gpu.yml`): misma latencia que en Windows nativo (~2.0-2.3 s percibidos con `small.en`), ~1.3 GB de VRAM para Whisper y Kokoro. La imagen de la API pesa ~7 GB (torch y las librerías de CUDA).
+- **Whisper corrige errores**: "I goed" se transcribe "I go". Es importante para el analizador de la fase 4.
+
 Para repetir las mediciones:
 
 ```bash
@@ -157,11 +206,12 @@ uv run python -m scripts.bench_tutor --model gemini-3.5-flash-lite \
 uv run python -m scripts.bench_tutor --model llama3.2 --base-url http://localhost:11434/v1 --runs 2
 uv run python -m scripts.bench_tutor --provider bedrock --model amazon.nova-micro-v1:0
 uv run python -m scripts.ws_conversation --url ws://localhost:8000/ws/session   # con la API corriendo
+uv run --group speech python -m scripts.voice_bench --url ws://localhost:8000/ws/session
 ```
 
 ## Checks
 
-Son los mismos que corre la CI (GitHub Actions) en cada PR. Los tests usan un proveedor falso: no hacen llamadas reales ni gastan.
+Son los mismos que corre la CI (GitHub Actions) en cada PR. Los tests usan proveedores falsos (LLM, STT y TTS): no hacen llamadas reales, no gastan y no necesitan el grupo `speech`.
 
 ```bash
 # API
@@ -178,7 +228,7 @@ npm run lint && npm run format:check && npm run typecheck && npm test && npm run
 - [x] **0 — Esqueleto:** monorepo, Docker Compose, linters, CI, eco por WebSocket.
 - [x] **1 — Conversación en texto:** proveedor `openai_compatible` (Gemini, Ollama), tutor con emociones, memoria, costo y presupuesto.
 - [x] **1b — Proveedores `anthropic` y `bedrock`.**
-- [ ] **2 — Voz:** VAD, STT (faster-whisper), TTS (Kokoro), barge-in y métricas de latencia.
+- [x] **2 — Voz:** VAD, STT (faster-whisper), TTS (Kokoro), barge-in y métricas de latencia.
 - [ ] **3 — Avatar:** máquina de estados y página `/avatar-debug`.
 - [ ] **4 — Análisis y perfil:** analizador asíncrono, fluidez, puntajes por habilidad y resumen.
 - [ ] **5 — Pulido:** vistas de perfil y métricas, evaluación del analizador y comparación de proveedores.
