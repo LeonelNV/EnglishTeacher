@@ -11,6 +11,9 @@ Calls are recorded in the app database, so their cost counts against LLM_BUDGET_
         --base-url https://generativelanguage.googleapis.com/v1beta/openai/ \
         --reasoning-effort minimal
     uv run python -m scripts.bench_tutor --model qwen3:4b-instruct --base-url http://localhost:11434/v1
+    uv run python -m scripts.bench_tutor --provider bedrock --model us.amazon.nova-lite-v1:0
+
+The run stops as soon as its spend passes --max-run-usd.
 """
 
 import argparse
@@ -81,6 +84,7 @@ async def main() -> None:
     ap.add_argument("--reasoning-effort", default="")
     ap.add_argument("--temperature", type=float, default=0.8)
     ap.add_argument("--runs", type=int, default=1, help="repeat the whole conversation")
+    ap.add_argument("--max-run-usd", type=float, default=0.05, help="abort above this spend")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 
@@ -89,7 +93,13 @@ async def main() -> None:
     budget = BudgetGuard(
         settings.llm_budget_usd, settings.llm_budget_margin_usd, store.total_llm_cost
     )
-    inner = build_provider(args.provider, base_url=args.base_url, api_key=settings.tutor_api_key)
+    inner = build_provider(
+        args.provider,
+        base_url=args.base_url,
+        api_key=settings.tutor_api_key,
+        aws_region=settings.aws_region,
+        aws_profile=settings.aws_profile,
+    )
     provider = RecordingProvider(inner)
     price = resolve_price(args.model, is_local=provider.is_local, table=load_pricing())
 
@@ -148,6 +158,9 @@ async def main() -> None:
             if user_text:
                 print(f"    learner: {user_text}")
             print(f"    {settings.character_name}: {' '.join(texts)}")
+            if budget.spent() - spent_before > args.max_run_usd:
+                await tutor.close()
+                sys.exit(f"aborted: this run spent more than ${args.max_run_usd}")
         await tutor.close()
 
     spent = budget.spent() - spent_before

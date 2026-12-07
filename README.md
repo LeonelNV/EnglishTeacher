@@ -81,6 +81,28 @@ TUTOR_REASONING_EFFORT=
 
 Desde Docker, usa `http://host.docker.internal:11434/v1`.
 
+### Proveedores de LLM
+
+El tutor y el analizador se configuran por separado con `TUTOR_PROVIDER` / `ANALYZER_PROVIDER`:
+
+| Proveedor | Para qué | Configuración |
+|---|---|---|
+| `openai_compatible` | Gemini, Ollama, OpenAI | `*_BASE_URL` y `*_API_KEY` |
+| `anthropic` | Claude con el SDK oficial | `*_API_KEY` (o `ANTHROPIC_API_KEY`); `*_BASE_URL` no se usa |
+| `bedrock` | Cualquier modelo de Bedrock con boto3 (Converse / ConverseStream) | `AWS_REGION`, `AWS_PROFILE` opcional; credenciales del entorno (`aws login`, `~/.aws`, variables `AWS_*`) |
+
+`*_REASONING_EFFORT` se traduce para cada proveedor: `minimal`/`none` apaga el *thinking* en Claude (con Nova 1 no hace nada, porque no razona) y gpt-oss lo convierte en `low`, su nivel mínimo. Con Claude no se envía `temperature`: los modelos actuales rechazan valores distintos del predeterminado.
+
+Ejemplo con Bedrock como tutor:
+
+```
+TUTOR_PROVIDER=bedrock
+TUTOR_MODEL=amazon.nova-micro-v1:0
+TUTOR_REASONING_EFFORT=
+```
+
+Usa IDs de modelo de la misma región (`amazon.nova-micro-v1:0`) y no perfiles multirregión (`us.…`, `global.…`): esos perfiles también enrutan a otras regiones y una SCP de la organización puede negarlo. Bedrock se probó corriendo la API localmente; en Docker el contenedor todavía no recibe las credenciales de AWS.
+
 ## Resultados de la fase 1
 
 Medido en una GTX 1660 Super (6 GB) con [scripts/bench_tutor.py](apps/api/scripts/bench_tutor.py): el tutor real (prompt, parser e historial) en una conversación de 6 turnos, 2 corridas por modelo. **1.ª oración** es el tiempo hasta la primera oración completa, que es lo que el TTS tendrá que esperar en la fase 2.
@@ -108,6 +130,24 @@ Hallazgos para la fase 2:
 - Cuando el resumen recorta el historial, Ollama vuelve a procesar el prompt (~2 s en ese turno).
 - Gemini devolvió una vez una respuesta vacía con `200 OK`; ahora se reintenta una vez y, si sigue vacía, el cliente recibe un `error`.
 
+## Resultados de la fase 1b (Bedrock, us-east-1)
+
+Mismo benchmark (1 corrida de 6 turnos por modelo), solo con modelos que tienen inferencia *on-demand* en us-east-1. Claude Haiku 5.5 y Nova 2 Lite solo existen como perfiles multirregión, y la SCP de la cuenta los niega (`AccessDeniedException`, sin costo).
+
+| Modelo | 1.er token p50 | 1.ª oración p50 | Etiquetas válidas | Costo / corrida | Observaciones |
+|---|---|---|---|---|---|
+| **amazon.nova-micro-v1:0** | 405 ms | **544 ms** | 14/18 | $0.00017 | El más rápido y barato. Abusa de `[neutral]`. |
+| amazon.nova-lite-v1:0 | 434 ms | 674 ms | 15/19 | $0.00029 | Más variedad de emociones, algo más lento. |
+| openai.gpt-oss-20b-1:0 (`low`) | 518 ms | 604 ms | 12/13 | $0.00038 | Razona antes de responder; sigue peor la persona. |
+
+`complete_json` (salida estructurada vía una herramienta forzada) devolvió JSON válido en los tres.
+
+Conversación de aceptación con **Nova Micro** como tutor y Gemini como analizador: 1.ª oración p50 de **549 ms**, y en el turno 10 recuerda a Rocky y a Valeria ✅. Sus respuestas son correctas pero menos expresivas que las de Gemini (casi todo `[neutral]`), así que **Gemini 3.5 Flash-Lite sigue siendo el tutor por defecto**; Nova Micro queda como alternativa barata.
+
+El proveedor `anthropic` (API directa de Claude) está probado solo con mocks porque no hay API key.
+
+Gasto real total registrado en el ledger hasta esta fase: **~$0.02** de $5.
+
 Para repetir las mediciones:
 
 ```bash
@@ -115,6 +155,7 @@ cd apps/api
 uv run python -m scripts.bench_tutor --model gemini-3.5-flash-lite \
   --base-url https://generativelanguage.googleapis.com/v1beta/openai/ --reasoning-effort minimal --runs 2
 uv run python -m scripts.bench_tutor --model llama3.2 --base-url http://localhost:11434/v1 --runs 2
+uv run python -m scripts.bench_tutor --provider bedrock --model amazon.nova-micro-v1:0
 uv run python -m scripts.ws_conversation --url ws://localhost:8000/ws/session   # con la API corriendo
 ```
 
@@ -136,7 +177,7 @@ npm run lint && npm run format:check && npm run typecheck && npm test && npm run
 
 - [x] **0 — Esqueleto:** monorepo, Docker Compose, linters, CI, eco por WebSocket.
 - [x] **1 — Conversación en texto:** proveedor `openai_compatible` (Gemini, Ollama), tutor con emociones, memoria, costo y presupuesto.
-- [ ] **1b — Proveedores `anthropic` y `bedrock`.**
+- [x] **1b — Proveedores `anthropic` y `bedrock`.**
 - [ ] **2 — Voz:** VAD, STT (faster-whisper), TTS (Kokoro), barge-in y métricas de latencia.
 - [ ] **3 — Avatar:** máquina de estados y página `/avatar-debug`.
 - [ ] **4 — Análisis y perfil:** analizador asíncrono, fluidez, puntajes por habilidad y resumen.
