@@ -9,6 +9,8 @@ dependencies = [
     "pydantic-settings>=2.6",
     "openai>=3.65.0",
     "sqlmodel>=0.0.50",
+    "anthropic>=2.17.0",
+    "boto3[crt]>=1.44.19",
 ]
 
 [dependency-groups]
@@ -35,6 +37,11 @@ python_version = "3.11"
 strict = true
 plugins = ["pydantic.mypy"]
 files = ["app"]
+
+[[tool.mypy.overrides]]
+# boto3 ships without type hints; the Bedrock client is typed as Any.
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

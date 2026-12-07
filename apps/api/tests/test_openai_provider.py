@@ -87,5 +87,5 @@ async def test_complete_json_requests_the_schema() -> None:
 
 def test_build_provider() -> None:
     assert isinstance(build_provider("openai_compatible", api_key="k"), OpenAICompatibleProvider)
-    with pytest.raises(ValueError, match="not implemented"):
-        build_provider("bedrock")
+    with pytest.raises(ValueError, match="unknown"):
+        build_provider("nope")

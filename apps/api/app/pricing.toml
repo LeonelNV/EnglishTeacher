@@ -26,3 +26,48 @@ output = 7.50
 [models."gemini-3.8-flash"]
 input = 1.50
 output = 7.50
+
+# Claude API: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-06).
+[models."claude-haiku-5-5"]
+input = 0.10
+output = 0.50
+
+# Amazon Bedrock, us-east-1, on-demand standard tier, from the AWS Pricing API
+# (checked 2026-12-06). In-region model IDs come first: cross-region profiles ("us.",
+# "global.") also route to other regions, which an organization SCP may deny.
+[models."amazon.nova-micro-v1:0"]
+input = 0.035
+output = 0.14
+
+[models."amazon.nova-lite-v1:0"]
+input = 0.06
+output = 0.24
+
+[models."openai.gpt-oss-20b-1:0"]
+input = 0.07
+output = 0.30
+
+# Cross-region profiles. For Claude, "us." costs 10% more than "global.".
+[models."us.amazon.nova-micro-v1:0"]
+input = 0.035
+output = 0.14
+
+[models."us.amazon.nova-lite-v1:0"]
+input = 0.06
+output = 0.24
+
+[models."us.amazon.nova-2-lite-v1:0"]
+input = 0.33
+output = 2.75
+
+[models."global.amazon.nova-2-lite-v1:0"]
+input = 0.30
+output = 2.50
+
+[models."us.anthropic.claude-haiku-5-5"]
+input = 0.11
+output = 0.55
+
+[models."global.anthropic.claude-haiku-5-5"]
+input = 0.10
+output = 0.50

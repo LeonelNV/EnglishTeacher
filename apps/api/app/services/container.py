@@ -37,7 +37,13 @@ def build_container(
     ) -> LLMClient:
         if not model:
             raise ValueError(f"{purpose}: model is not configured (see .env.example)")
-        provider = provider_factory(kind, base_url=base_url, api_key=api_key)
+        provider = provider_factory(
+            kind,
+            base_url=base_url,
+            api_key=api_key,
+            aws_region=settings.aws_region,
+            aws_profile=settings.aws_profile,
+        )
         return LLMClient(
             purpose=purpose,
             provider=provider,
