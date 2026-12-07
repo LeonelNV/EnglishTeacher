@@ -13,17 +13,12 @@ services:
       # Same SQLite file as `uv run uvicorn` in apps/api, so history, metrics and the
       # LLM spend ledger (LLM_BUDGET_USD) are shared between local and Docker runs.
       - ./apps/api/data:/app/data
+      # Speech model weights (Whisper, Kokoro), downloaded on the first start.
+      - ./apps/api/models:/app/models
     ports:
       - "127.0.0.1:8000:8000"
-    # GPU (phase 2: faster-whisper + Kokoro). Requires Docker Desktop with WSL2
-    # or the NVIDIA Container Toolkit on Linux.
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [gpu]
+    # GPU: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up
+    # Without it, set WHISPER_DEVICE=cpu and TTS_DEVICE=cpu in .env (much slower).
 
   web:
     build: ./apps/web

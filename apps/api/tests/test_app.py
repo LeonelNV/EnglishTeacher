@@ -112,7 +112,7 @@ def test_protocol_errors(client: TestClient) -> None:
         ws.send_json({"type": "user.text", "text": "x" * 1001})
         assert ws.receive_json()["type"] == "error"
         ws.send_bytes(b"\x00" * 10)
-        assert ws.receive_json() == {"type": "error", "message": "audio is not supported yet"}
+        assert ws.receive_json() == {"type": "error", "message": "send session.start first"}
 
 
 def test_provider_failure_reports_error_and_ends_turn(
@@ -177,3 +177,18 @@ def test_empty_answer_reports_error(client: TestClient, provider: FakeProvider) 
         msgs = receive_until(ws, "tutor.turn_end")
         assert [m["type"] for m in msgs] == ["error", "tutor.turn_end"]
         assert "empty answer" in msgs[0]["message"]
+
+
+def test_warmup_loads_only_local_models(tmp_path: Path) -> None:
+    local = FakeProvider(is_local=True)
+    container = build_container(make_settings(tmp_path), provider_factory=lambda *a, **k: local)
+    with TestClient(create_app(container)) as client:
+        assert client.post("/api/warmup").json() == {"local_llm": True}
+    assert local.calls  # startup and the endpoint both warmed it up
+    assert local.opts[0] == {"max_tokens": 1}
+    assert container.store.total_llm_cost() == 0.0
+
+
+def test_warmup_skips_remote_models(client: TestClient, provider: FakeProvider) -> None:
+    assert client.post("/api/warmup").json() == {"local_llm": False}
+    assert provider.calls == []

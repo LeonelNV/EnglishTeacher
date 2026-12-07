@@ -1,11 +1,12 @@
 import asyncio
 from collections.abc import Sequence
+from typing import Any
 
 import pytest
 
 from app.providers.llm import ChatMessage
 from app.services.tutor import CALL_CONTINUES, CALL_STARTED, SUMMARY_BATCH, Persona, Tutor
-from tests.fakes import FakeProvider, make_client
+from tests.fakes import FakeProvider, FakeStream, make_client
 
 PERSONA = Persona("Aria", "a 20-year-old woman who is relaxed")
 
@@ -120,3 +121,55 @@ async def test_two_empty_replies_give_up_without_history() -> None:
     tutor = make_tutor(provider)
     assert await collect(tutor, "hello") == []
     assert [e.role for e in tutor.history] == ["user"]
+
+
+async def test_trim_last_reply_keeps_heard_sentences_or_drops_the_turn() -> None:
+    provider = FakeProvider(default="[happy] One. [curious] Two.")
+    tutor = make_tutor(provider, history_turns=20)
+    heard = [s async for s in tutor.respond(None)][:1]
+    tutor.trim_last_reply(heard)
+    assert tutor.history[-1].content == "[happy] One."
+
+    tutor.add_user_message("Wait!")
+    [s async for s in tutor.respond(None)]
+    tutor.trim_last_reply([])
+    assert [e.role for e in tutor.history] == ["assistant", "user"]
+
+
+async def test_several_user_messages_are_answered_together() -> None:
+    provider = FakeProvider()
+    tutor = make_tutor(provider, history_turns=20)
+    tutor.add_user_message("I went to the...")
+    tutor.add_user_message("...lake.")
+    await collect(tutor, None)
+    assert [m["content"] for m in provider.calls[0][-2:]] == ["I went to the...", "...lake."]
+
+
+class StallingOnceProvider(FakeProvider):
+    """The first request stalls before its first token; later ones are fast."""
+
+    def stream_chat(self, *args: Any, **kwargs: Any) -> FakeStream:
+        self.delay = 0.3 if not self.calls else 0.0
+        return super().stream_chat(*args, **kwargs)
+
+
+async def test_slow_first_token_is_retried_once() -> None:
+    provider = StallingOnceProvider()
+    llm, recorder = make_client(provider)
+    bg, _ = make_client(FakeProvider(), purpose="history_summary")
+    tutor = Tutor(
+        llm=llm, summarizer=bg, persona=PERSONA, history_turns=4, first_token_timeout=0.05
+    )
+    assert await collect(tutor, None) == ["Hi there!", "How are you?"]
+    assert len(provider.calls) == 2
+    assert [c.status for c in recorder.calls] == ["cancelled", "ok"]
+
+
+async def test_first_token_timeout_does_not_cut_a_streaming_reply() -> None:
+    provider = FakeProvider(delay=0.02)
+    llm, _ = make_client(provider)
+    bg, _ = make_client(FakeProvider(), purpose="history_summary")
+    tutor = Tutor(llm=llm, summarizer=bg, persona=PERSONA, history_turns=4, first_token_timeout=0.2)
+    # The whole reply takes longer than the timeout, but the first token is quick.
+    assert await collect(tutor, None) == ["Hi there!", "How are you?"]
+    assert len(provider.calls) == 1

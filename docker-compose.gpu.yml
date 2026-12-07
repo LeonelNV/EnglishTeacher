@@ -1,0 +1,13 @@
+# GPU for the speech models (faster-whisper + Kokoro).
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+# Requires Docker Desktop with the WSL2 backend (Windows) or the NVIDIA Container
+# Toolkit (Linux).
+services:
+  api:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

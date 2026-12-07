@@ -77,6 +77,21 @@ class LLMClient:
     def is_paid(self) -> bool:
         return self.price.input_per_mtok > 0 or self.price.output_per_mtok > 0
 
+    async def warm_up(self) -> bool:
+        """Loads a local model into memory so the first turn doesn't pay for it (Ollama
+        loads lazily and unloads idle models). Remote models are skipped. Not recorded."""
+        if not self.provider.is_local:
+            return False
+        start = time.perf_counter()
+        stream = self.provider.stream_chat(
+            [{"role": "user", "content": "Hi"}], self.model, max_tokens=1
+        )
+        async for _ in stream:
+            pass
+        ms = round((time.perf_counter() - start) * 1000)
+        log.info("local model warmed up", extra={"model": self.model, "ms": ms})
+        return True
+
     async def stream(
         self, messages: Sequence[ChatMessage], ctx: CallContext | None = None, **opts: Any
     ) -> AsyncIterator[str]:

@@ -11,6 +11,7 @@ dependencies = [
     "sqlmodel>=0.0.50",
     "anthropic>=2.17.0",
     "boto3[crt]>=1.44.19",
+    "numpy>=2.4.6",
 ]
 
 [dependency-groups]
@@ -21,9 +22,27 @@ dev = [
     "httpx2>=2.18.0",
     "pytest-asyncio>=1.5.0",
 ]
+speech = [
+    "en-core-web-sm",
+    "faster-whisper>=1.2.1",
+    "kokoro>=0.9.4",
+    "torch>=2.14.1",
+]
 
 [tool.uv]
 package = false
+# `uv sync` installs only dev; speech (torch + models, several GB) is opt-in:
+# `uv sync --group speech`. CI tests use fake STT/TTS and skip it.
+default-groups = ["dev"]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [tool.ruff]
 line-length = 100
@@ -39,8 +58,8 @@ plugins = ["pydantic.mypy"]
 files = ["app"]
 
 [[tool.mypy.overrides]]
-# boto3 ships without type hints; the Bedrock client is typed as Any.
-module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+# No type hints (boto3) or optional speech group not installed (CI): typed as Any.
+module = ["boto3", "boto3.*", "botocore", "botocore.*", "faster_whisper", "kokoro", "torch"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

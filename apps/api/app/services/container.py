@@ -1,16 +1,20 @@
 """Wires settings into the objects the session handler needs."""
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.config import Settings
 from app.db import Store, make_engine
 from app.providers.llm import LLMProvider, build_provider
+from app.providers.stt import STTProvider
+from app.providers.tts import TTSProvider
 from app.services.llm_client import BudgetGuard, LLMClient
 from app.services.pricing import load_pricing, resolve_price
 from app.services.tutor import Persona
 
 ProviderFactory = Callable[..., LLMProvider]
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -21,10 +25,36 @@ class Container:
     tutor_llm: LLMClient
     background_llm: LLMClient
     persona: Persona
+    # None when the setting is "none": voice turns are refused, text still works.
+    stt: STTProvider | None = None
+    tts: TTSProvider | None = None
+
+
+def build_speech(settings: Settings) -> tuple[STTProvider | None, TTSProvider | None]:
+    """Loads and warms up the speech models (tens of seconds the first time: downloads)."""
+    stt: STTProvider | None = None
+    tts: TTSProvider | None = None
+    if settings.stt_provider == "local":
+        from app.providers.stt import WhisperSTT
+
+        whisper = WhisperSTT(
+            settings.whisper_model, settings.whisper_device, settings.whisper_compute_type
+        )
+        whisper.warm_up()
+        stt = whisper
+    if settings.tts_provider == "kokoro":
+        from app.providers.tts import KokoroTTS
+
+        kokoro = KokoroTTS(settings.tts_voice, settings.tts_speed, settings.tts_device)
+        kokoro.warm_up()
+        tts = kokoro
+    return stt, tts
 
 
 def build_container(
-    settings: Settings, provider_factory: ProviderFactory = build_provider
+    settings: Settings,
+    provider_factory: ProviderFactory = build_provider,
+    speech: Callable[[Settings], tuple[STTProvider | None, TTSProvider | None]] = build_speech,
 ) -> Container:
     store = Store(make_engine(settings.database_url))
     budget = BudgetGuard(
@@ -55,6 +85,7 @@ def build_container(
         )
 
     s = settings
+    stt, tts = speech(s)
     return Container(
         settings=s,
         store=store,
@@ -79,4 +110,6 @@ def build_container(
             reasoning_effort=s.analyzer_reasoning_effort,
         ),
         persona=Persona(s.character_name, s.character_persona),
+        stt=stt,
+        tts=tts,
     )

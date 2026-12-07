@@ -51,8 +51,11 @@ async def main() -> None:
 
         async def recv() -> dict[str, Any]:
             # Fail loudly instead of hanging (e.g. when talking to the wrong server).
-            data: dict[str, Any] = json.loads(await asyncio.wait_for(ws.recv(), timeout=60))
-            return data
+            while True:
+                raw = await asyncio.wait_for(ws.recv(), timeout=60)
+                if isinstance(raw, str):  # skip the tutor's audio frames
+                    data: dict[str, Any] = json.loads(raw)
+                    return data
 
         ready = await recv()
         print(f"session {ready['session_id']}\n")

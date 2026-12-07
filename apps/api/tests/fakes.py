@@ -7,9 +7,11 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from app.audio import TTS_SAMPLE_RATE
 from app.config import Settings
 from app.models import LLMCall
 from app.providers.llm import ChatMessage, TokenUsage
+from app.providers.stt import Transcript
 from app.services.llm_client import BudgetGuard, LLMClient
 from app.services.pricing import FREE, ModelPrice
 
@@ -120,6 +122,47 @@ def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
         "tutor_model": "gemini-3.1-flash-lite",
         "analyzer_model": "gemini-3.1-flash-lite",
         "database_url": f"sqlite:///{(tmp_path / 'test.db').as_posix()}",
+        # Real speech models are never loaded in tests; fakes are injected when needed.
+        "stt_provider": "none",
+        "tts_provider": "none",
         **overrides,
     }
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]
+
+
+class FakeSTT:
+    """Returns scripted transcripts; records the size of each audio it received."""
+
+    name = "fake-stt"
+
+    def __init__(self, texts: list[str] | None = None, delay: float = 0.0) -> None:
+        self.texts = list(texts or [])
+        self.delay = delay
+        self.received: list[int] = []
+
+    async def transcribe(self, pcm16: bytes) -> Transcript:
+        self.received.append(len(pcm16))
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        text = self.texts.pop(0) if self.texts else "I goed to the lake."
+        return Transcript(text=text, audio_ms=len(pcm16) / 32)
+
+
+class FakeTTS:
+    """Two bytes of "audio" per character, so frames are easy to check."""
+
+    name = "fake-tts"
+    sample_rate = TTS_SAMPLE_RATE
+
+    def __init__(self, delay: float = 0.0, fail_on: str | None = None) -> None:
+        self.delay = delay
+        self.fail_on = fail_on
+        self.spoken: list[str] = []
+
+    async def synthesize(self, text: str) -> bytes:
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        if self.fail_on is not None and self.fail_on in text:
+            raise RuntimeError("tts exploded")
+        self.spoken.append(text)
+        return b"\x01\x00" * len(text)

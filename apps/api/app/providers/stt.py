@@ -1,0 +1,92 @@
+"""Speech to text. `WhisperSTT` runs faster-whisper locally (PLAN_V1.md, section 3)."""
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from app.audio import STT_SAMPLE_RATE, pcm16_to_float32
+
+log = logging.getLogger(__name__)
+
+# Whisper tends to invent short phrases ("Thank you.") on noise: segments that the
+# model itself flags as probably not speech are dropped.
+_NO_SPEECH_PROB = 0.6
+_MIN_AVG_LOGPROB = -1.0
+
+
+@dataclass(frozen=True)
+class Word:
+    text: str
+    start: float
+    end: float
+    probability: float
+
+
+@dataclass
+class Transcript:
+    text: str
+    audio_ms: float
+    words: list[Word] = field(default_factory=list)
+
+
+class STTProvider(Protocol):
+    name: str
+
+    async def transcribe(self, pcm16: bytes) -> Transcript:
+        """`pcm16`: mono 16 kHz little-endian. Empty text means nothing intelligible."""
+        ...
+
+
+class WhisperSTT:
+    name = "faster-whisper"
+
+    def __init__(self, model: str, device: str, compute_type: str) -> None:
+        # Importing torch first loads the CUDA libraries it ships (cuBLAS, cuDNN), which
+        # ctranslate2 needs too: without it Windows fails with "cublas64_12.dll not found".
+        import torch  # noqa: F401
+        from faster_whisper import WhisperModel  # heavy imports: only with the speech group
+
+        start = time.perf_counter()
+        self._model: Any = WhisperModel(model, device=device, compute_type=compute_type)
+        # One transcription at a time: the GPU is shared with TTS (and maybe the LLM).
+        self._lock = asyncio.Lock()
+        self._label = f"{model}/{device}/{compute_type}"
+        log.info(
+            "stt loaded",
+            extra={"model": self._label, "ms": round((time.perf_counter() - start) * 1000)},
+        )
+
+    def warm_up(self) -> None:
+        self._transcribe_sync(bytes(STT_SAMPLE_RATE))  # 0.5 s of silence
+
+    async def transcribe(self, pcm16: bytes) -> Transcript:
+        async with self._lock:
+            return await asyncio.to_thread(self._transcribe_sync, pcm16)
+
+    def _transcribe_sync(self, pcm16: bytes) -> Transcript:
+        samples = pcm16_to_float32(pcm16)
+        segments, _info = self._model.transcribe(
+            samples,
+            language="en",
+            beam_size=1,
+            word_timestamps=True,
+            condition_on_previous_text=False,
+            vad_filter=False,  # the browser already cut the turn with its own VAD
+        )
+        texts: list[str] = []
+        words: list[Word] = []
+        for seg in segments:
+            if seg.no_speech_prob > _NO_SPEECH_PROB and seg.avg_logprob < _MIN_AVG_LOGPROB:
+                log.info("dropped non-speech segment", extra={"text": seg.text})
+                continue
+            texts.append(seg.text.strip())
+            words.extend(
+                Word(w.word.strip(), w.start, w.end, w.probability) for w in seg.words or []
+            )
+        return Transcript(
+            text=" ".join(t for t in texts if t),
+            audio_ms=len(samples) / STT_SAMPLE_RATE * 1000,
+            words=words,
+        )

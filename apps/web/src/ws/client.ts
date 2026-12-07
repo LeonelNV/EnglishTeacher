@@ -1,9 +1,11 @@
+import { parseAudioFrame, type AudioFrame } from '../audio/pcm'
 import { parseServerMessage, sessionUrl, type ClientMessage, type ServerMessage } from './protocol'
 
 export type ConnectionStatus = 'connecting' | 'open' | 'closed'
 
 interface Handlers {
   onMessage: (msg: ServerMessage) => void
+  onAudio: (frame: AudioFrame) => void
   onStatus: (status: ConnectionStatus) => void
 }
 
@@ -22,7 +24,11 @@ export class SessionClient {
       handlers.onStatus('closed')
     }
     this.ws.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
-      if (typeof event.data !== 'string') return // binary audio arrives in later phases
+      if (typeof event.data !== 'string') {
+        const frame = parseAudioFrame(event.data)
+        if (frame) handlers.onAudio(frame)
+        return
+      }
       const msg = parseServerMessage(event.data)
       if (msg) handlers.onMessage(msg)
       else console.warn('Unknown server message', event.data)
@@ -35,6 +41,10 @@ export class SessionClient {
 
   sendBinary(data: ArrayBuffer): void {
     this.ws.send(data)
+  }
+
+  get open(): boolean {
+    return this.ws.readyState === WebSocket.OPEN
   }
 
   close(): void {
