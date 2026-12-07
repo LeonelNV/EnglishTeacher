@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     tts_speed: float = 1.0
     tts_device: Literal["cuda", "cpu"] = "cuda"
     save_audio: bool = False
+    # If a transcript sounds unfinished ("so right now I'm..."), wait until this many
+    # seconds after the end of speech for the learner to go on (0 disables).
+    turn_hold_s: float = 1.5
 
     # Character
     character_name: str = "Aria"

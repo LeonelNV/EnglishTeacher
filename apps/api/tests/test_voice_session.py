@@ -273,3 +273,77 @@ def test_barge_in_before_any_sentence_arrived_drops_the_whole_reply(
     # way nothing of it was heard, so nothing of it is kept.
     reply_turns = [t for t in container.store.turns(session_id) if t.idx == 2]
     assert all((t.text, t.interrupted) == ("", True) for t in reply_turns)
+
+
+def hold_client(tmp_path: Path, provider: FakeProvider, stt: FakeSTT, hold_s: float) -> TestClient:
+    container = build_container(
+        make_settings(tmp_path, turn_hold_s=hold_s),
+        provider_factory=lambda *a, **k: provider,
+        speech=lambda _settings: (stt, FakeTTS()),
+    )
+    return TestClient(create_app(container))
+
+
+def test_unfinished_turn_waits_then_answers_if_the_learner_stays_silent(
+    tmp_path: Path, provider: FakeProvider, stt: FakeSTT
+) -> None:
+    stt.texts = ["So right now I'm reading..."]
+    with hold_client(tmp_path, provider, stt, hold_s=0.3) as client:
+        container: Container = client.app.state.container  # type: ignore[attr-defined]
+        with client.websocket_connect("/ws/session") as ws:
+            session_id, _ = start(ws)
+            calls_before = len(provider.calls)
+            speak(ws)
+            assert receive(ws)[1]["text"] == "So right now I'm reading..."
+            events = receive_until_turn_end(ws)
+
+    assert len(provider.calls) == calls_before + 1
+    assert any(k == "json" and e["type"] == "tutor.sentence" for k, e in events)
+    turns = container.store.turns(session_id)
+    metrics = container.store.turn_metrics(turns[-1].id or 0)
+    assert metrics is not None and metrics.hold_ms is not None
+    assert 150 < metrics.hold_ms < 400
+    assert (metrics.end_to_first_audio_ms or 0) >= 300
+
+
+def test_learner_going_on_after_an_unfinished_turn_gets_one_reply(
+    tmp_path: Path, provider: FakeProvider, stt: FakeSTT
+) -> None:
+    stt.texts = ["Well, right now I'm...", "Uh...", "reading Mistborn."]
+    with hold_client(tmp_path, provider, stt, hold_s=0.5) as client:
+        container: Container = client.app.state.container  # type: ignore[attr-defined]
+        with client.websocket_connect("/ws/session") as ws:
+            session_id, _ = start(ws)
+            calls_before = len(provider.calls)
+            for _ in range(3):
+                speak(ws)
+                # The transcript arrives, the hold starts; the learner goes on inside it.
+                assert receive(ws)[1]["type"] == "transcript.user"
+            events = receive_until_turn_end(ws)
+
+    assert len(provider.calls) == calls_before + 1
+    assert [m["content"] for m in provider.calls[-1][-3:]] == [
+        "Well, right now I'm...",
+        "Uh...",
+        "reading Mistborn.",
+    ]
+    assert any(k == "json" and e["type"] == "tutor.sentence" for k, e in events)
+    turns = container.store.turns(session_id)
+    assert [t.role for t in turns][-4:] == ["user", "user", "user", "assistant"]
+    metrics = container.store.turn_metrics(turns[-1].id or 0)
+    assert metrics is not None and metrics.hold_ms is None  # the last part sounded finished
+
+
+def test_hold_disabled_answers_right_away(
+    tmp_path: Path, provider: FakeProvider, stt: FakeSTT
+) -> None:
+    stt.texts = ["Um..."]
+    with (
+        hold_client(tmp_path, provider, stt, hold_s=0) as client,
+        client.websocket_connect("/ws/session") as ws,
+    ):
+        start(ws)
+        speak(ws)
+        receive(ws)
+        events = receive_until_turn_end(ws)
+    assert any(k == "json" and e["type"] == "tutor.sentence" for k, e in events)

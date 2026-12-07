@@ -4,13 +4,15 @@ import { MicVAD } from '@ricky0123/vad-web'
 
 /**
  * Tuned for a conversation rather than dictation: the defaults wait 1.4 s of silence
- * before ending a turn. 600 ms keeps short pauses inside the turn while answering
- * sooner; a longer pause still works, the server answers both parts together.
+ * before ending a turn. Learners pause a lot ("um", looking for a word), so 900 ms
+ * keeps most of those pauses inside the turn. When a turn still ends mid-sentence,
+ * the server notices ("so right now I'm...") and waits a little longer
+ * (TURN_HOLD_S); if the learner goes on, it answers both parts together.
  */
 export const VAD_SETTINGS = {
   positiveSpeechThreshold: 0.5,
   negativeSpeechThreshold: 0.35,
-  redemptionMs: 600,
+  redemptionMs: 900,
   minSpeechMs: 250,
   preSpeechPadMs: 300,
 }

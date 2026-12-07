@@ -28,6 +28,7 @@ from app.providers.llm import LLMError
 from app.services.container import Container
 from app.services.llm_client import CallContext
 from app.services.sentence_parser import Sentence
+from app.services.turn_taking import looks_unfinished
 from app.services.tutor import Tutor
 from app.ws.protocol import (
     ClientMetrics,
@@ -63,6 +64,7 @@ class TurnTiming:
     llm_first_sentence_ms: float | None = None
     tts_first_audio_ms: float | None = None
     end_to_first_audio_ms: float | None = None
+    hold_ms: float | None = None
 
 
 @dataclass
@@ -96,6 +98,8 @@ class ConversationSession:
         # learner has not started talking again meanwhile (they may just have paused).
         self._speech_seq = 0
         self._deferred_user_turn = False  # learner text stored but not answered yet
+        # Waiting to see if the learner finishes a turn that sounded unfinished.
+        self._hold_task: asyncio.Task[None] | None = None
 
     async def run(self) -> None:
         session_id_var.set(self.session_id)
@@ -182,6 +186,7 @@ class ConversationSession:
             return
         timing = TurnTiming()
         self._speech_seq += 1  # a pending transcription must not answer on top of this
+        self._cancel_hold()
         await self._cancel_reply()
         await self._add_user_turn(text)
         self._deferred_user_turn = False
@@ -200,6 +205,7 @@ class ConversationSession:
 
     async def _speech_start(self, msg: UserSpeechStart) -> None:
         self._speech_seq += 1
+        self._cancel_hold()  # they went on: answer after this part instead
         self._audio.clear()
         self._audio_overflow = False
         if msg.turn_id is not None:
@@ -269,8 +275,30 @@ class ConversationSession:
         await self._cancel_reply()
         if text:
             await self._add_user_turn(text)
+            if self._c.settings.turn_hold_s > 0 and looks_unfinished(text):
+                self._deferred_user_turn = True
+                self._hold_task = asyncio.create_task(self._hold_then_reply(seq, timing))
+                return
         self._deferred_user_turn = False
         self._start_reply(timing)
+
+    async def _hold_then_reply(self, seq: int, timing: TurnTiming) -> None:
+        """Answers an unfinished-sounding turn only if the learner stays silent."""
+        start = time.perf_counter()
+        wait = self._c.settings.turn_hold_s - (start - timing.received_at)
+        if wait > 0:
+            await asyncio.sleep(wait)
+        if seq != self._speech_seq or self._closed:
+            return
+        timing.hold_ms = _ms_since(start)
+        log.info("unfinished turn, learner stayed silent", extra={"hold_ms": timing.hold_ms})
+        self._deferred_user_turn = False
+        self._start_reply(timing)
+
+    def _cancel_hold(self) -> None:
+        if self._hold_task is not None and not self._hold_task.done():
+            self._hold_task.cancel()
+        self._hold_task = None
 
     async def _add_user_turn(self, text: str) -> None:
         assert self._tutor is not None
@@ -376,6 +404,7 @@ class ConversationSession:
             tts_first_audio_ms=timing.tts_first_audio_ms,
             end_to_first_audio_ms=timing.end_to_first_audio_ms,
             client_end_to_audio_ms=reply.client_latency_ms,
+            hold_ms=timing.hold_ms,
         )
         self._c.store.add_turn_metrics(metrics)
         log.info("turn metrics", extra=metrics.model_dump(exclude={"turn_id"}))
@@ -432,6 +461,7 @@ class ConversationSession:
         if self._closed:
             return
         self._closed = True
+        self._cancel_hold()
         if self._stt_task is not None and not self._stt_task.done():
             self._stt_task.cancel()
             await asyncio.gather(self._stt_task, return_exceptions=True)
