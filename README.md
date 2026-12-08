@@ -201,7 +201,19 @@ Las dos versiones recuerdan los datos del turno 1 en el turno 10. `base.en` tran
   2. `uv run --group speech python -m scripts.stt_eval refs` crea `references.tsv` con lo que transcribió el servidor. Corrige las líneas mal transcritas con lo que dijiste realmente; `?` omite un turno.
   3. `uv run --group speech python -m scripts.stt_eval run -v` compara modelos con y sin contexto (WER, latencia, VRAM) y muestra cada turno con errores.
 
-  Latencia en esta GPU (int8, turnos de 1.5-11 s): `small.en` ~400 ms, `distil-large-v3` y `large-v3-turbo` ~1.2 s con ~0.5 GB más de VRAM. Los modelos grandes agregarían ~0.8 s a cada respuesta.
+  Resultado con una llamada real (18 turnos, 290 palabras; la referencia es lo que transcribió `small.en`, revisado por el aprendiz):
+
+  | Configuración | Turnos distintos | p50 | VRAM |
+  |---|---|---|---|
+  | `small.en` (actual) | — | 615 ms | ~360 MB |
+  | `small.en` + contexto | 3/18 | 640 ms | ~360 MB |
+  | `distil-small.en` | 6/18 | 430 ms | ~230 MB |
+  | `distil-small.en` + contexto | 10/18, con bucles inventados | 450 ms (p95 3.7 s) | ~230 MB |
+  | `large-v3-turbo` (± contexto) | 6/18 | 1.4 s | ~900 MB |
+
+  Se queda `small.en` sin contexto (`WHISPER_CONTEXT=false`). El contexto no corrigió nada y sí cambió el sentido de una frase ("I can put" → "I can't put"). `distil-small.en` es más rápido pero comete errores propios ("relats", "When I write writing"). `large-v3-turbo` agrega ~0.8 s a cada respuesta.
+
+  Para la fase 4: `small.en` normaliza la gramática del aprendiz. Los otros tres modelos escucharon "Today **are** playing the Miami Heat" y "for most of the people **is** hard", y `small.en` escribió "Today **I'm** playing" y "**it's** hard". `large-v3-turbo` es más literal (conserva repeticiones como "with my with my friends"). Como el análisis de errores corre en segundo plano y la latencia no le importa, podría usar una transcripción más literal que la de la conversación.
 - **Llamadas reales (fase 2b):** con 600 ms de silencio, las pausas del aprendiz partían cada respuesta en 2-4 fragmentos, y dos veces Aria empezó a hablar a media frase ("so right now I'm..."). Por eso el silencio subió a 900 ms y se agregó la espera para turnos incompletos.
 - **Whisper corrige errores**: "I goed" se transcribe "I go". Es importante para el analizador de la fase 4.
 
