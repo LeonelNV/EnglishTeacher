@@ -16,6 +16,8 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -25,9 +27,11 @@ from app.audio import MAX_TURN_BYTES, STT_SAMPLE_RATE, TTS_SAMPLE_RATE, pack_aud
 from app.logging_config import session_id_var, turn_id_var
 from app.models import TurnMetrics
 from app.providers.llm import LLMError
+from app.services.audio_log import AudioLog
 from app.services.container import Container
 from app.services.llm_client import CallContext
 from app.services.sentence_parser import Sentence
+from app.services.turn_taking import looks_unfinished
 from app.services.tutor import Tutor
 from app.ws.protocol import (
     ClientMetrics,
@@ -41,6 +45,8 @@ from app.ws.protocol import (
 
 router = APIRouter()
 log = logging.getLogger(__name__)
+
+_MAX_STT_CONTEXT_CHARS = 600
 
 
 @router.websocket("/ws/session")
@@ -63,6 +69,7 @@ class TurnTiming:
     llm_first_sentence_ms: float | None = None
     tts_first_audio_ms: float | None = None
     end_to_first_audio_ms: float | None = None
+    hold_ms: float | None = None
 
 
 @dataclass
@@ -96,6 +103,12 @@ class ConversationSession:
         # learner has not started talking again meanwhile (they may just have paused).
         self._speech_seq = 0
         self._deferred_user_turn = False  # learner text stored but not answered yet
+        # Waiting to see if the learner finishes a turn that sounded unfinished.
+        self._hold_task: asyncio.Task[None] | None = None
+        # Learner text since the last reply started: STT context for the next fragment.
+        self._learner_since_reply: list[str] = []
+        s = container.settings
+        self._audio_log = AudioLog(Path(s.audio_dir), self.session_id) if s.save_audio else None
 
     async def run(self) -> None:
         session_id_var.set(self.session_id)
@@ -182,6 +195,7 @@ class ConversationSession:
             return
         timing = TurnTiming()
         self._speech_seq += 1  # a pending transcription must not answer on top of this
+        self._cancel_hold()
         await self._cancel_reply()
         await self._add_user_turn(text)
         self._deferred_user_turn = False
@@ -200,6 +214,7 @@ class ConversationSession:
 
     async def _speech_start(self, msg: UserSpeechStart) -> None:
         self._speech_seq += 1
+        self._cancel_hold()  # they went on: answer after this part instead
         self._audio.clear()
         self._audio_overflow = False
         if msg.turn_id is not None:
@@ -242,9 +257,11 @@ class ConversationSession:
         assert self._c.stt is not None
         if previous is not None:
             await asyncio.gather(previous, return_exceptions=True)
+        context = self._stt_context()  # saved with the audio even when not used
+        use_context = self._c.settings.whisper_context
         start = time.perf_counter()
         try:
-            transcript = await self._c.stt.transcribe(pcm)
+            transcript = await self._c.stt.transcribe(pcm, context if use_context else "")
         except Exception:
             log.exception("stt failed")
             await self._error("Sorry, I could not process that audio.")
@@ -255,6 +272,17 @@ class ConversationSession:
             "stt done",
             extra={"ms": timing.stt_ms, "audio_ms": round(transcript.audio_ms), "chars": len(text)},
         )
+        if self._audio_log is not None:
+            record = {
+                "ts": datetime.now(UTC).isoformat(timespec="seconds"),
+                "model": self._c.settings.whisper_model,
+                "text": transcript.text,
+                "context": context,
+                "context_used": use_context,
+                "stt_ms": timing.stt_ms,
+                "words": [[w.text, round(w.probability, 3)] for w in transcript.words],
+            }
+            await self._save_audio(self._audio_log, pcm, record)
         if seq != self._speech_seq:
             # The learner is talking again: store this part and answer after the next one.
             if text:
@@ -269,13 +297,56 @@ class ConversationSession:
         await self._cancel_reply()
         if text:
             await self._add_user_turn(text)
+            if self._c.settings.turn_hold_s > 0 and looks_unfinished(text):
+                self._deferred_user_turn = True
+                self._hold_task = asyncio.create_task(self._hold_then_reply(seq, timing))
+                return
         self._deferred_user_turn = False
         self._start_reply(timing)
+
+    async def _hold_then_reply(self, seq: int, timing: TurnTiming) -> None:
+        """Answers an unfinished-sounding turn only if the learner stays silent."""
+        start = time.perf_counter()
+        wait = self._c.settings.turn_hold_s - (start - timing.received_at)
+        if wait > 0:
+            await asyncio.sleep(wait)
+        if seq != self._speech_seq or self._closed:
+            return
+        timing.hold_ms = _ms_since(start)
+        log.info("unfinished turn, learner stayed silent", extra={"hold_ms": timing.hold_ms})
+        self._deferred_user_turn = False
+        self._start_reply(timing)
+
+    def _cancel_hold(self) -> None:
+        if self._hold_task is not None and not self._hold_task.done():
+            self._hold_task.cancel()
+        self._hold_task = None
+
+    def _stt_context(self) -> str:
+        """What was said right before this learner turn: the part of Aria's last reply
+        the learner heard, then their own earlier fragments of the same answer."""
+        parts: list[str] = []
+        if self._replies:
+            last = self._replies[max(self._replies)]
+            heard = last.sentences if last.heard is None else last.sentences[: last.heard]
+            parts.extend(s.text for s in heard)
+        parts.extend(self._learner_since_reply)
+        context = " ".join(parts)
+        if len(context) > _MAX_STT_CONTEXT_CHARS:  # Whisper keeps ~220 prompt tokens
+            context = context[-_MAX_STT_CONTEXT_CHARS:].split(" ", 1)[-1]
+        return context
+
+    async def _save_audio(self, audio_log: AudioLog, pcm: bytes, record: dict[str, Any]) -> None:
+        try:
+            await asyncio.to_thread(audio_log.save, pcm, record)
+        except OSError:
+            log.exception("could not save the turn audio")
 
     async def _add_user_turn(self, text: str) -> None:
         assert self._tutor is not None
         idx = self._take_turn_idx()
         self._tutor.add_user_message(text)
+        self._learner_since_reply.append(text)
         await asyncio.to_thread(self._c.store.add_turn, self.session_id, idx, "user", text)
         await self._send({"type": "transcript.user", "turn_id": idx, "text": text})
 
@@ -293,6 +364,7 @@ class ConversationSession:
 
     def _start_reply(self, timing: TurnTiming) -> None:
         self._generating = True
+        self._learner_since_reply.clear()
         idx = self._take_turn_idx()
         self._reply_task = asyncio.create_task(self._reply(Reply(idx), timing))
 
@@ -376,6 +448,7 @@ class ConversationSession:
             tts_first_audio_ms=timing.tts_first_audio_ms,
             end_to_first_audio_ms=timing.end_to_first_audio_ms,
             client_end_to_audio_ms=reply.client_latency_ms,
+            hold_ms=timing.hold_ms,
         )
         self._c.store.add_turn_metrics(metrics)
         log.info("turn metrics", extra=metrics.model_dump(exclude={"turn_id"}))
@@ -432,6 +505,7 @@ class ConversationSession:
         if self._closed:
             return
         self._closed = True
+        self._cancel_hold()
         if self._stt_task is not None and not self._stt_task.done():
             self._stt_task.cancel()
             await asyncio.gather(self._stt_task, return_exceptions=True)

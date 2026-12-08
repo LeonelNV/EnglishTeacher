@@ -35,6 +35,7 @@ class TurnMetrics(SQLModel, table=True):
     `end_to_first_audio_ms` is measured on the server: from receiving the learner's
     audio to sending the first audio frame. `client_end_to_audio_ms` is what the
     browser reports: from its end-of-speech event to the first sound playing.
+    Both include `hold_ms` when the session waited for an unfinished turn.
     """
 
     turn_id: int = Field(foreign_key="turn.id", primary_key=True)
@@ -44,6 +45,8 @@ class TurnMetrics(SQLModel, table=True):
     tts_first_audio_ms: float | None = None
     end_to_first_audio_ms: float | None = None
     client_end_to_audio_ms: float | None = None
+    # Extra wait because the learner's turn sounded unfinished (included above).
+    hold_ms: float | None = None
 
 
 class LLMCall(SQLModel, table=True):

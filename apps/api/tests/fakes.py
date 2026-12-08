@@ -139,9 +139,11 @@ class FakeSTT:
         self.texts = list(texts or [])
         self.delay = delay
         self.received: list[int] = []
+        self.contexts: list[str] = []
 
-    async def transcribe(self, pcm16: bytes) -> Transcript:
+    async def transcribe(self, pcm16: bytes, context: str = "") -> Transcript:
         self.received.append(len(pcm16))
+        self.contexts.append(context)
         if self.delay:
             await asyncio.sleep(self.delay)
         text = self.texts.pop(0) if self.texts else "I goed to the lake."

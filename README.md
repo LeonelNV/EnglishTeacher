@@ -19,7 +19,8 @@ Navegador (React + Vite)                 WebSocket /ws/session              Fast
 - **Streaming por oración.** El tutor escribe `[happy] That sounds amazing! [curious] What did you do there?`. El [parser](apps/api/app/services/sentence_parser.py) emite cada oración en cuanto se completa, con su emoción; Kokoro la sintetiza y se envía mientras el LLM sigue generando la siguiente.
 - **Proveedores intercambiables.** Los servicios nunca llaman a un SDK directamente: pasan por [`LLMProvider`](apps/api/app/providers/llm.py). Tutor y analizador se configuran por separado en el `.env`.
 - **Memoria.** Se envían al modelo los últimos `HISTORY_TURNS` mensajes; los que salen de esa ventana se resumen en segundo plano con el modelo del analizador. Un turno solo sale de la ventana cuando el resumen ya lo cubre.
-- **Voz.** El VAD del navegador ([mic.ts](apps/web/src/audio/mic.ts)) corta el turno tras 600 ms de silencio y lo envía como un solo bloque PCM16. En el servidor, [ws/session.py](apps/api/app/ws/session.py) encadena STT → tutor → TTS; el texto de cada oración llega antes que su audio. Formatos en [audio.py](apps/api/app/audio.py).
+- **Voz.** El VAD del navegador ([mic.ts](apps/web/src/audio/mic.ts)) corta el turno tras 900 ms de silencio y lo envía como un solo bloque PCM16. En el servidor, [ws/session.py](apps/api/app/ws/session.py) encadena STT → tutor → TTS; el texto de cada oración llega antes que su audio. Formatos en [audio.py](apps/api/app/audio.py).
+- **Pausas del aprendiz.** Quien aprende hace pausas a media frase ("so right now I'm... uh..."). Si la transcripción suena incompleta (termina en "...", en una muletilla o en un conector como "and"/"the"/"my"; ver [turn_taking.py](apps/api/app/services/turn_taking.py)), el servidor espera hasta `TURN_HOLD_S` (1.5 s desde el fin de la voz) antes de responder. Si el aprendiz sigue hablando, Aria responde una sola vez a todas las partes. El tiempo de espera queda en `TurnMetrics.hold_ms`.
 - **Barge-in.** En cuanto el VAD oye algo, el volumen de Aria baja; cuando confirma voz (250 ms), el audio se detiene y el cliente envía `user.speech_start` con la última oración que alcanzó a sonar. El servidor cancela LLM y TTS y quita del historial (y de la base, `Turn.interrupted`) lo que no se escuchó.
 - **Pausas del aprendiz.** Si vuelve a hablar mientras se transcribe lo anterior, el servidor guarda esa parte y responde a las dos juntas cuando termina; si vuelve a hablar mientras Aria ya genera, la respuesta se cancela y la siguiente cubre ambas partes.
 - **Primer token lento.** Los modelos en la nube a veces tardan 10-20 s en empezar. Si el primer token no llega en `TUTOR_FIRST_TOKEN_TIMEOUT_S` (4 s), se cancela y se reintenta una vez.
@@ -195,6 +196,25 @@ Las dos versiones recuerdan los datos del turno 1 en el turno 10. `base.en` tran
 - **Barge-in:** el volumen baja en el primer frame con voz y el audio se detiene 190 ms después, al confirmarse la voz; el servidor cancela la respuesta en ~10 ms. La oración que no sonó desaparece del historial.
 - **Meta de < 1.5 s:** el servidor la cumple (1.38 s con `small.en`), la experiencia completa no: al tiempo del servidor se suma el silencio que el VAD espera para saber que el turno terminó. En el navegador además el STT fue más lento que en el benchmark (444-506 ms con `base.en`), porque el audio incluye el relleno y el silencio final, y el navegador compite por la CPU.
 - **Docker con GPU** (`docker-compose.gpu.yml`): misma latencia que en Windows nativo (~2.0-2.3 s percibidos con `small.en`), ~1.3 GB de VRAM para Whisper y Kokoro. La imagen de la API pesa ~7 GB (torch y las librerías de CUDA).
+- **Evaluar el STT con tu voz** ([stt_eval.py](apps/api/scripts/stt_eval.py)):
+  1. Con `SAVE_AUDIO=true`, cada turno de voz se guarda en `data/audio/<sesión>/` (WAV + `manifest.jsonl`, con el contexto que tenía Whisper). No sale de tu máquina.
+  2. `uv run --group speech python -m scripts.stt_eval refs` crea `references.tsv` con lo que transcribió el servidor. Corrige las líneas mal transcritas con lo que dijiste realmente; `?` omite un turno.
+  3. `uv run --group speech python -m scripts.stt_eval run -v` compara modelos con y sin contexto (WER, latencia, VRAM) y muestra cada turno con errores.
+
+  Resultado con una llamada real (18 turnos, 290 palabras; la referencia es lo que transcribió `small.en`, revisado por el aprendiz):
+
+  | Configuración | Turnos distintos | p50 | VRAM |
+  |---|---|---|---|
+  | `small.en` (actual) | — | 615 ms | ~360 MB |
+  | `small.en` + contexto | 3/18 | 640 ms | ~360 MB |
+  | `distil-small.en` | 6/18 | 430 ms | ~230 MB |
+  | `distil-small.en` + contexto | 10/18, con bucles inventados | 450 ms (p95 3.7 s) | ~230 MB |
+  | `large-v3-turbo` (± contexto) | 6/18 | 1.4 s | ~900 MB |
+
+  Se queda `small.en` sin contexto (`WHISPER_CONTEXT=false`). El contexto no corrigió nada y sí cambió el sentido de una frase ("I can put" → "I can't put"). `distil-small.en` es más rápido pero comete errores propios ("relats", "When I write writing"). `large-v3-turbo` agrega ~0.8 s a cada respuesta.
+
+  Para la fase 4: `small.en` normaliza la gramática del aprendiz. Los otros tres modelos escucharon "Today **are** playing the Miami Heat" y "for most of the people **is** hard", y `small.en` escribió "Today **I'm** playing" y "**it's** hard". `large-v3-turbo` es más literal (conserva repeticiones como "with my with my friends"). Como el análisis de errores corre en segundo plano y la latencia no le importa, podría usar una transcripción más literal que la de la conversación.
+- **Llamadas reales (fase 2b):** con 600 ms de silencio, las pausas del aprendiz partían cada respuesta en 2-4 fragmentos, y dos veces Aria empezó a hablar a media frase ("so right now I'm..."). Por eso el silencio subió a 900 ms y se agregó la espera para turnos incompletos.
 - **Whisper corrige errores**: "I goed" se transcribe "I go". Es importante para el analizador de la fase 4.
 
 Para repetir las mediciones:
