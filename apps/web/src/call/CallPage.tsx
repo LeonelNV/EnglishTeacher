@@ -1,7 +1,9 @@
-import { useEffect, useReducer, useRef, useState, type SubmitEvent } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState, type SubmitEvent } from 'react'
 
-import { EMOTION_STYLE } from '../avatar/emotionStyle'
-import type { Emotion } from '../avatar/emotions'
+import { Avatar } from '../avatar/Avatar'
+import { avatarPose } from '../avatar/avatarPose'
+import { EMOTION_CHIP } from '../avatar/emotionStyle'
+import { avatarImageUrl, talkPose } from '../avatar/poses'
 import {
   callPhase,
   callReducer,
@@ -12,6 +14,7 @@ import {
 import { VoiceCall } from './voiceCall'
 
 const MAX_MESSAGE = 1000
+const NOD_MS = 600
 
 const PHASE_LABEL: Record<CallPhase, string> = {
   listening: 'Listening',
@@ -27,7 +30,7 @@ const PHASE_STYLE: Record<CallPhase, string> = {
   speaking: 'bg-violet-100 text-violet-800',
 }
 
-/** Voice call with the tutor. The avatar placeholder becomes the real avatar in phase 3. */
+/** Voice call with the tutor: avatar, status, transcript and a text fallback. */
 export function CallPage() {
   const [state, dispatch] = useReducer(callReducer, initialCallState)
   const stateRef = useRef(state)
@@ -37,6 +40,8 @@ export function CallPage() {
   const [draft, setDraft] = useState('')
   const [showTranscript, setShowTranscript] = useState(true)
   const [muted, setMuted] = useState(false)
+  const nodding = useNod(state.userPauses)
+  const audioLevel = useCallback(() => callRef.current?.audioLevel() ?? 0, [])
 
   useEffect(() => {
     stateRef.current = state
@@ -119,7 +124,7 @@ export function CallPage() {
       ) : (
         <>
           <section className="flex flex-col items-center gap-3 py-4" aria-live="polite">
-            <AvatarPlaceholder emotion={currentEmotion(state.entries, state.tutorAudio)} />
+            <Avatar pose={avatarPose(state, nodding)} level={audioLevel} className="w-64 sm:w-72" />
             <span
               className={`rounded-full px-3 py-1 text-sm font-medium ${PHASE_STYLE[phase]}`}
               data-testid="call-phase"
@@ -200,26 +205,20 @@ export function CallPage() {
   )
 }
 
-function currentEmotion(
-  entries: ChatEntry[],
-  playing: { turnId: number; idx: number } | null,
-): Emotion {
-  if (!playing) return 'neutral'
-  const entry = entries.find((e) => e.kind === 'tutor' && e.turnId === playing.turnId)
-  if (entry?.kind !== 'tutor') return 'neutral'
-  return entry.sentences.find((s) => s.idx === playing.idx)?.emotion ?? 'neutral'
-}
-
-function AvatarPlaceholder({ emotion }: { emotion: Emotion }) {
-  return (
-    <div
-      className="flex h-40 w-40 items-center justify-center rounded-full bg-slate-100 text-7xl shadow-inner"
-      aria-label={`Aria looks ${emotion}`}
-      role="img"
-    >
-      {EMOTION_STYLE[emotion].face}
-    </div>
-  )
+/** True for NOD_MS after each new pause inside the learner's turn. */
+function useNod(pauses: number): boolean {
+  // The pause count whose nod is over: a newer count means "nod now".
+  const [settled, setSettled] = useState(pauses)
+  useEffect(() => {
+    if (pauses === settled) return
+    const timer = setTimeout(() => {
+      setSettled(pauses)
+    }, NOD_MS)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [pauses, settled])
+  return pauses !== settled
 }
 
 function StartPanel(props: {
@@ -233,6 +232,7 @@ function StartPanel(props: {
       onSubmit={props.onStart}
       className="m-auto flex w-full max-w-md flex-col gap-4 rounded-2xl bg-slate-50 p-8"
     >
+      <Avatar pose="idle" className="mx-auto w-40" />
       {props.ended && <p className="text-center text-slate-600">Call ended. Start another one?</p>}
       <label className="flex flex-col gap-1 text-sm text-slate-600">
         Topic (optional)
@@ -272,14 +272,18 @@ function Message({ entry }: { entry: ChatEntry }) {
   const lastEmotion = entry.sentences.at(-1)?.emotion ?? 'neutral'
   return (
     <div className="flex items-end gap-2">
-      <span className="text-2xl" aria-hidden>
-        {EMOTION_STYLE[lastEmotion].face}
+      <span className="h-9 w-9 shrink-0 overflow-hidden rounded-full bg-violet-50" aria-hidden>
+        <img
+          src={avatarImageUrl(talkPose(lastEmotion))}
+          alt=""
+          className="h-full w-full scale-[1.7] object-cover object-[50%_18%]"
+        />
       </span>
       <p className="max-w-[80%] rounded-2xl rounded-bl-sm bg-white px-4 py-2 text-slate-900 shadow-sm">
         {entry.sentences.map((s) => (
           <span key={s.idx} className="mr-1">
             <span
-              className={`mr-1 rounded px-1.5 py-0.5 align-middle text-[10px] font-medium uppercase ${EMOTION_STYLE[s.emotion].chip}`}
+              className={`mr-1 rounded px-1.5 py-0.5 align-middle text-[10px] font-medium uppercase ${EMOTION_CHIP[s.emotion]}`}
             >
               {s.emotion}
             </span>

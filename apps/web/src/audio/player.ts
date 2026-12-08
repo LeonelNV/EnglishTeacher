@@ -4,6 +4,8 @@
  * Barge-in: `duck()` lowers the volume as soon as the VAD hears something; `stop()`
  * silences it once the speech is confirmed and reports what had started playing, so
  * the server can drop the unheard sentences. Late frames of a stopped turn are ignored.
+ *
+ * `level()` is the loudness of what is playing right now, for the avatar's bounce.
  */
 
 import type { AudioFrame } from './pcm'
@@ -21,6 +23,8 @@ interface Queued {
 }
 
 const DUCKED_GAIN = 0.25
+/** Speech RMS is ~0.05-0.2: this maps it to roughly 0.3-1. */
+const LEVEL_SCALE = 5
 
 export class AudioPlayer {
   onStart: (turnId: number, idx: number) => void = () => undefined
@@ -28,6 +32,8 @@ export class AudioPlayer {
 
   private readonly ctx: AudioContext
   private readonly gain: GainNode
+  private readonly analyser: AnalyserNode
+  private readonly levelBuffer: Float32Array<ArrayBuffer>
   private queue: Queued[] = []
   private current: { turnId: number; idx: number; source: AudioBufferSourceNode } | null = null
   private readonly stoppedTurns = new Set<number>()
@@ -39,7 +45,21 @@ export class AudioPlayer {
   constructor() {
     this.ctx = new AudioContext()
     this.gain = this.ctx.createGain()
-    this.gain.connect(this.ctx.destination)
+    this.analyser = this.ctx.createAnalyser()
+    this.analyser.fftSize = 512
+    this.levelBuffer = new Float32Array(this.analyser.fftSize)
+    this.gain.connect(this.analyser)
+    this.analyser.connect(this.ctx.destination)
+  }
+
+  /** Loudness of the audio playing now, 0 (silence) to 1 (very loud speech). */
+  level(): number {
+    if (!this.current) return 0
+    this.analyser.getFloatTimeDomainData(this.levelBuffer)
+    let sum = 0
+    for (const sample of this.levelBuffer) sum += sample * sample
+    const rms = Math.sqrt(sum / this.levelBuffer.length)
+    return Math.min(1, rms * LEVEL_SCALE)
   }
 
   get playing(): boolean {

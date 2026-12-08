@@ -6,6 +6,7 @@
 import type { MicVAD } from '@ricky0123/vad-web'
 
 import { float32ToPcm16 } from '../audio/pcm'
+import { PauseDetector } from '../audio/pauseDetector'
 import { AudioPlayer } from '../audio/player'
 import { SessionClient } from '../ws/client'
 import type { ClientMessage, ServerMessage } from '../ws/protocol'
@@ -22,6 +23,8 @@ export class VoiceCall {
   /** performance.now() of the last end of speech, until its reply starts sounding. */
   private speechEndAt: number | null = null
   private lastStartedTurn = -1
+  /** Pauses inside the learner's turn make the avatar nod. */
+  private pauses: PauseDetector | null = null
 
   /** Call from a click handler: the audio context needs a user gesture. */
   constructor(dispatch: (action: CallAction) => void, getState: () => CallState, topic: string) {
@@ -50,6 +53,11 @@ export class VoiceCall {
         this.player.enqueue(frame)
       },
     })
+  }
+
+  /** Loudness of Aria's voice right now (0-1), for the avatar. */
+  audioLevel(): number {
+    return this.player.level()
   }
 
   sendText(text: string): void {
@@ -89,7 +97,12 @@ export class VoiceCall {
   private async startMicrophone(): Promise<void> {
     try {
       // Loaded on demand: the VAD brings onnxruntime-web (~0.5 MB of JS).
-      const { startVoiceInput } = await import('../audio/mic')
+      const { startVoiceInput, VAD_SETTINGS, NOD_PAUSE_MS } = await import('../audio/mic')
+      this.pauses = new PauseDetector(
+        NOD_PAUSE_MS,
+        VAD_SETTINGS.negativeSpeechThreshold,
+        VAD_SETTINGS.positiveSpeechThreshold,
+      )
       const vad = await startVoiceInput({
         onSpeechMaybe: () => {
           this.player.duck()
@@ -102,6 +115,9 @@ export class VoiceCall {
         },
         onSpeechEnd: (audio) => {
           this.onSpeechEnd(audio)
+        },
+        onFrame: (probability) => {
+          this.onFrame(probability)
         },
       })
       if (this.closed) {
@@ -129,7 +145,13 @@ export class VoiceCall {
         }
       : { type: 'user.speech_start' }
     this.client.send(msg)
+    this.pauses?.reset()
     this.dispatch({ type: 'vad.speech_start' })
+  }
+
+  private onFrame(probability: number): void {
+    if (!this.getState().userSpeaking) return
+    if (this.pauses?.feed(probability, performance.now())) this.dispatch({ type: 'vad.pause' })
   }
 
   private onSpeechEnd(audio: Float32Array): void {

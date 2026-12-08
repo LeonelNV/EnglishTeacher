@@ -21,6 +21,13 @@ Navegador (React + Vite)                 WebSocket /ws/session              Fast
 - **Memoria.** Se envían al modelo los últimos `HISTORY_TURNS` mensajes; los que salen de esa ventana se resumen en segundo plano con el modelo del analizador. Un turno solo sale de la ventana cuando el resumen ya lo cubre.
 - **Voz.** El VAD del navegador ([mic.ts](apps/web/src/audio/mic.ts)) corta el turno tras 900 ms de silencio y lo envía como un solo bloque PCM16. En el servidor, [ws/session.py](apps/api/app/ws/session.py) encadena STT → tutor → TTS; el texto de cada oración llega antes que su audio. Formatos en [audio.py](apps/api/app/audio.py).
 - **Pausas del aprendiz.** Quien aprende hace pausas a media frase ("so right now I'm... uh..."). Si la transcripción suena incompleta (termina en "...", en una muletilla o en un conector como "and"/"the"/"my"; ver [turn_taking.py](apps/api/app/services/turn_taking.py)), el servidor espera hasta `TURN_HOLD_S` (1.5 s desde el fin de la voz) antes de responder. Si el aprendiz sigue hablando, Aria responde una sola vez a todas las partes. El tiempo de espera queda en `TurnMetrics.hold_ms`.
+- **Avatar.** Una imagen por pose en [public/avatar/](apps/web/public/avatar/) (PNG 512×512 transparentes). La pose se deriva del estado de la llamada ([avatarPose.ts](apps/web/src/avatar/avatarPose.ts)):
+  - `listen_idle` mientras el aprendiz habla, y `listen_nod` en sus pausas de más de 400 ms.
+  - `thinking` desde que termina su turno.
+  - `talk_<emoción>` cuando **empieza a sonar** cada oración; entre dos oraciones de la misma respuesta se mantiene la última.
+  - `listen_idle` al terminar el audio o al interrumpir.
+
+  Cambio de pose con fundido de 150 ms. El rebote al hablar sigue el volumen real del audio (`AnalyserNode`). `blink.png` aparece cada 3–6 s en `idle` y `listen_idle`. Si falta una imagen se muestra un placeholder. En `/avatar-debug` se fuerza cada pose a mano.
 - **Barge-in.** En cuanto el VAD oye algo, el volumen de Aria baja; cuando confirma voz (250 ms), el audio se detiene y el cliente envía `user.speech_start` con la última oración que alcanzó a sonar. El servidor cancela LLM y TTS y quita del historial (y de la base, `Turn.interrupted`) lo que no se escuchó.
 - **Pausas del aprendiz.** Si vuelve a hablar mientras se transcribe lo anterior, el servidor guarda esa parte y responde a las dos juntas cuando termina; si vuelve a hablar mientras Aria ya genera, la respuesta se cancela y la siguiente cubre ambas partes.
 - **Primer token lento.** Los modelos en la nube a veces tardan 10-20 s en empezar. Si el primer token no llega en `TUTOR_FIRST_TOKEN_TIMEOUT_S` (4 s), se cancela y se reintenta una vez.
@@ -229,6 +236,19 @@ uv run python -m scripts.ws_conversation --url ws://localhost:8000/ws/session   
 uv run --group speech python -m scripts.voice_bench --url ws://localhost:8000/ws/session
 ```
 
+## Resultados de la fase 3 (avatar)
+
+Prueba E2E en Edge con micrófono falso (voz sintética), Gemini y Kokoro; secuencia de poses registrada en la página:
+
+```
+idle → thinking → talk_happy → talk_curious → listen_idle            (saludo: la emoción cambia al sonar cada oración)
+listen_nod → thinking → listen_idle → listen_nod → thinking          ("...I went to the" + "beach with my friends": una sola respuesta)
+talk_surprised → talk_curious → (interrupción) listen_idle           (el avatar vuelve a escuchar 20 ms después de cortar el audio)
+```
+
+- Cada fin de turno pasa por `listen_nod` ~0.5 s antes de `thinking`: la pausa de 400 ms siempre llega antes que los 900 ms que cierran el turno. Se lee como un "ajá" antes de pensar.
+- Con una imagen bloqueada se muestra su placeholder, y `/avatar-debug` la marca como faltante.
+
 ## Checks
 
 Son los mismos que corre la CI (GitHub Actions) en cada PR. Los tests usan proveedores falsos (LLM, STT y TTS): no hacen llamadas reales, no gastan y no necesitan el grupo `speech`.
@@ -249,6 +269,6 @@ npm run lint && npm run format:check && npm run typecheck && npm test && npm run
 - [x] **1 — Conversación en texto:** proveedor `openai_compatible` (Gemini, Ollama), tutor con emociones, memoria, costo y presupuesto.
 - [x] **1b — Proveedores `anthropic` y `bedrock`.**
 - [x] **2 — Voz:** VAD, STT (faster-whisper), TTS (Kokoro), barge-in y métricas de latencia.
-- [ ] **3 — Avatar:** máquina de estados y página `/avatar-debug`.
+- [x] **3 — Avatar:** máquina de estados y página `/avatar-debug`.
 - [ ] **4 — Análisis y perfil:** analizador asíncrono, fluidez, puntajes por habilidad y resumen.
 - [ ] **5 — Pulido:** vistas de perfil y métricas, evaluación del analizador y comparación de proveedores.
