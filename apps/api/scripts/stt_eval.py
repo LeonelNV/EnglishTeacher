@@ -8,6 +8,10 @@
 3. `uv run --group speech python -m scripts.stt_eval run` transcribes every turn
    with each configuration and prints word error rate and latency.
 
+A configuration is a model name plus options: `+ctx` (what was said just before as
+Whisper's prompt), `+verbatim` (a prompt in a disfluent learner style, so Whisper
+keeps the learner's own words instead of tidying them), `+beam5` (beam search).
+
 The decoding settings are the server's (WhisperSTT), so the numbers carry over.
 Fillers (um, uh) and contractions are normalized before counting errors.
 """
@@ -24,6 +28,7 @@ from pathlib import Path
 
 from app.config import Settings
 from app.services.audio_log import read_manifest, read_wav
+from app.ws.analysis import VERBATIM_PROMPT
 
 DEFAULT_CONFIGS = [
     "small.en",
@@ -180,22 +185,40 @@ def evaluate(clips: list[Clip], configs: list[str], settings: Settings) -> list[
 
     by_model: dict[str, list[str]] = {}
     for config in configs:
-        by_model.setdefault(config.removesuffix("+ctx"), []).append(config)
+        model, *_options = config.split("+")
+        by_model.setdefault(model, []).append(config)
     results: list[Result] = []
     for model, model_configs in by_model.items():
         print(f"loading {model}...", file=sys.stderr)
         before = gpu_memory_mb()
-        stt = WhisperSTT(model, settings.whisper_device, settings.whisper_compute_type)
-        stt.warm_up()
-        after = gpu_memory_mb()
+        loaded: dict[int, WhisperSTT] = {}
         for config in model_configs:
+            options = set(config.split("+")[1:])
+            unknown = options - {"ctx", "verbatim", "beam5"}
+            if unknown:
+                raise SystemExit(f"{config}: unknown options {sorted(unknown)}")
+            beam = 5 if "beam5" in options else 1
+            if beam not in loaded:
+                loaded[beam] = WhisperSTT(
+                    model, settings.whisper_device, settings.whisper_compute_type, beam_size=beam
+                )
+                loaded[beam].warm_up()
+            stt = loaded[beam]
+            after = gpu_memory_mb()
             result = Result(config)
             if before is not None and after is not None:
                 result.vram_mb = after - before
-            use_context = config.endswith("+ctx")
             for clip in clips:
+                prompt = " ".join(
+                    p
+                    for p in (
+                        clip.context if "ctx" in options else "",
+                        VERBATIM_PROMPT if "verbatim" in options else "",
+                    )
+                    if p
+                )
                 start = time.perf_counter()
-                text = stt.transcribe_sync(clip.pcm, clip.context if use_context else "").text
+                text = stt.transcribe_sync(clip.pcm, prompt).text
                 result.latencies_ms.append((time.perf_counter() - start) * 1000)
                 reference = normalize(clip.reference)
                 errors = word_errors(reference, normalize(text))
@@ -204,7 +227,7 @@ def evaluate(clips: list[Clip], configs: list[str], settings: Settings) -> list[
                 result.wrong_clips += errors > 0
                 result.texts[(clip.session, clip.file)] = text
             results.append(result)
-        del stt
+        del stt, loaded
         gc.collect()
     return results
 

@@ -46,7 +46,7 @@ class STTProvider(Protocol):
 class WhisperSTT:
     name = "faster-whisper"
 
-    def __init__(self, model: str, device: str, compute_type: str) -> None:
+    def __init__(self, model: str, device: str, compute_type: str, beam_size: int = 1) -> None:
         # Importing torch first loads the CUDA libraries it ships (cuBLAS, cuDNN), which
         # ctranslate2 needs too: without it Windows fails with "cublas64_12.dll not found".
         import torch  # noqa: F401
@@ -56,6 +56,7 @@ class WhisperSTT:
         self._model: Any = WhisperModel(model, device=device, compute_type=compute_type)
         # One transcription at a time: the GPU is shared with TTS (and maybe the LLM).
         self._lock = asyncio.Lock()
+        self._beam_size = beam_size
         self.label = f"{model}/{device}/{compute_type}"
         log.info(
             "stt loaded",
@@ -74,7 +75,7 @@ class WhisperSTT:
         segments, _info = self._model.transcribe(
             samples,
             language="en",
-            beam_size=1,
+            beam_size=self._beam_size,
             word_timestamps=True,
             condition_on_previous_text=False,
             vad_filter=False,  # the browser already cut the turn with its own VAD

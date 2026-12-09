@@ -2,7 +2,7 @@
 
 Tutor de inglés por voz con avatar 2D. El usuario conversa en inglés como en una llamada; el personaje (Aria) responde en tiempo casi real y cambia de expresión según lo que dice. En paralelo, un analizador detecta errores de gramática, vocabulario y fluidez, y actualiza un perfil de aprendizaje que guía las siguientes conversaciones.
 
-> **Estado:** Fase 2 (voz). Llamada por voz con Aria: detección de voz en el navegador, Whisper y Kokoro locales en la GPU, respuesta oración por oración e interrupción (barge-in). El avatar sigue siendo un placeholder hasta la fase 3. Ver el [plan de la v1](PLAN_V1.md).
+> **Estado:** Fase 4a (análisis, backend). Llamada por voz con Aria y su avatar. Cada respuesta del aprendiz se analiza en segundo plano: errores por habilidad, fluidez, perfil y resumen al colgar. La interfaz de correcciones y del resumen llega en la 4b. Ver el [plan de la v1](PLAN_V1.md).
 
 ## Arquitectura
 
@@ -28,6 +28,14 @@ Navegador (React + Vite)                 WebSocket /ws/session              Fast
   - `listen_idle` al terminar el audio o al interrumpir.
 
   Cambio de pose con fundido de 150 ms. El rebote al hablar sigue el volumen real del audio (`AnalyserNode`). `blink.png` aparece cada 3–6 s en `idle` y `listen_idle`. Si falta una imagen se muestra un placeholder. En `/avatar-debug` se fuerza cada pose a mano.
+- **Análisis del aprendiz** ([ws/analysis.py](apps/api/app/ws/analysis.py)). Una *respuesta* es todo lo que el aprendiz dijo entre dos respuestas de Aria (puede ser de varios fragmentos). Cuando Aria empieza a responder, la respuesta pasa al análisis, que corre en segundo plano y en orden:
+  1. Espera a que la conversación deje libre la GPU: Aria ya sintetizó su respuesta y el aprendiz no está hablando ni siendo transcrito.
+  2. Vuelve a transcribir cada fragmento con `ANALYSIS_STT_MODEL` (`large-v3-turbo`) y un prompt "disfluente" que hace que Whisper conserve los errores (el modelo de la conversación los corrige).
+  3. Calcula la fluidez ([fluency.py](apps/api/app/services/fluency.py)): palabras por minuto, pausas largas (> 0.5 s, también entre fragmentos) y muletillas.
+  4. Le pide al analizador ([analyzer.md](apps/api/app/prompts/analyzer.md)) los errores con una lista cerrada de habilidades ([skills.py](apps/api/app/services/skills.py)), y las habilidades bien usadas. Se descartan las correcciones que no citan al aprendiz, que no cambian nada o que tocan una palabra que Whisper oyó con poca confianza.
+  5. Guarda errores, fluidez y puntajes (`ErrorRecord`, `FluencyRecord`, `SkillState`, `SkillObservation`) y envía `analysis.result`.
+
+  El puntaje de cada habilidad va de 0 a 1 y empieza en 0.5. Un acierto lo sube `α·(1−s)`; un error lo baja `α·(severidad/3)·s`, con α = `SKILL_ALPHA` (0.15). Al empezar una llamada, el tutor recibe en `PROFILE_SUMMARY` las 3 habilidades más débiles (con al menos 3 observaciones) y las 2 más fuertes. Al colgar, el servidor espera hasta `SUMMARY_WAIT_S` a los análisis pendientes y envía `session.summary`: fortalezas, 3 áreas de enfoque con un ejemplo, errores por área y estadísticas de fluidez. Un fallo del análisis solo se registra; la conversación sigue igual.
 - **Barge-in.** En cuanto el VAD oye algo, el volumen de Aria baja; cuando confirma voz (250 ms), el audio se detiene y el cliente envía `user.speech_start` con la última oración que alcanzó a sonar. El servidor cancela LLM y TTS y quita del historial (y de la base, `Turn.interrupted`) lo que no se escuchó.
 - **Pausas del aprendiz.** Si vuelve a hablar mientras se transcribe lo anterior, el servidor guarda esa parte y responde a las dos juntas cuando termina; si vuelve a hablar mientras Aria ya genera, la respuesta se cancela y la siguiente cubre ambas partes.
 - **Primer token lento.** Los modelos en la nube a veces tardan 10-20 s en empezar. Si el primer token no llega en `TUTOR_FIRST_TOKEN_TIMEOUT_S` (4 s), se cancela y se reintenta una vez.
@@ -42,10 +50,10 @@ En Docker, `web` (nginx) sirve el frontend y redirige `/api` y `/ws` al servicio
 apps/
   api/   FastAPI · Python 3.11 · uv · SQLModel · ruff · mypy · pytest
     app/providers/   LLM, STT (faster-whisper) y TTS (Kokoro)
-    app/services/    tutor, parser, cliente de LLM, precios, prompts
-    app/ws/          sesión WebSocket (pipeline de voz, barge-in) y protocolo
-    app/prompts/     prompts en Markdown (tutor.md, history_summary.md)
-    scripts/         benchmarks del tutor y de voz, conversación de prueba
+    app/services/    tutor, parser, cliente de LLM, precios, analizador, fluidez, perfil
+    app/ws/          sesión WebSocket (pipeline de voz, barge-in), análisis y protocolo
+    app/prompts/     prompts en Markdown (tutor.md, history_summary.md, analyzer.md)
+    scripts/         benchmarks del tutor y de voz, evaluación de STT y del análisis
   web/   React · Vite · TypeScript strict · Tailwind · ESLint · Prettier · Vitest
     src/audio/       VAD, reproductor por oración, PCM
     src/call/        página de la llamada, estado y VoiceCall
@@ -248,6 +256,36 @@ talk_surprised → talk_curious → (interrupción) listen_idle           (el av
 
 - Cada fin de turno pasa por `listen_nod` ~0.5 s antes de `thinking`: la pausa de 400 ms siempre llega antes que los 900 ms que cierran el turno. Se lee como un "ajá" antes de pensar.
 - Con una imagen bloqueada se muestra su placeholder, y `/avatar-debug` la marca como faltante.
+
+## Resultados de la fase 4a (análisis)
+
+**Transcripción literal.** Con las 18 referencias de tu llamada (`stt_eval`), `large-v3-turbo` con el prompt disfluente conservó los 4 errores del aprendiz que había en las referencias, entre ellos "Today are playing" y "for most of the people is hard", que `small.en` corregía. Tarda ~1.3 s por fragmento y usa ~0.8 GB más de VRAM (total medido: 3.3 GB de 6 GB).
+
+**Latencia de la conversación.** Medida con `voice_bench`. `--pace` espera como en una llamada real: suena el audio de Aria y luego el aprendiz habla lo que dura su clip.
+
+| Medición (p50 / p95, ms) | STT | fin del turno → primer audio |
+|---|---|---|
+| Con ritmo real, sin análisis | 843 / 921 | 1837 / 2481 |
+| Con ritmo real, con análisis | 835 / 975 | 1756 / 8331 (*) |
+| Sin pausas, sin análisis | 606 / 733 | 1598 / 3567 |
+| Sin pausas, con análisis y sin la espera de GPU | **1969 / 2026** | 2780 / 3127 |
+| Sin pausas, con análisis y con la espera de GPU | 572 / 1758 | 1418 / 2570 |
+
+- Compartir la GPU triplicaba el STT de la conversación. Por eso la transcripción literal espera a que la conversación esté inactiva. Con ritmo real nunca se traslapan: el análisis termina mientras suena Aria, y el STT es el mismo con y sin análisis. El STT sube de ~600 a ~840 ms con ritmo real, con o sin análisis: la GPU baja su frecuencia entre turnos.
+- (*) Un turno en el que el stream de Gemini se detuvo 12 s después del primer token (una llamada del analizador tardó 18 s en ese mismo momento). Es variabilidad de Gemini, no de la GPU.
+- Sin pausas (el peor caso, poco realista), el análisis queda atrás y termina después de colgar: se guarda igual, pero el resumen no lo incluye.
+
+**El analizador con tu llamada** (`analysis_eval`, `gemini-3.5-flash-lite`, 14 respuestas, ~$0.0005 por respuesta):
+- Detecta "there is some things" → "there are", "depends of" → "depends on", "in the right side" → "on the right side", "I just relax" → "relaxed" y "most of the people" → "most people".
+- No detecta el sujeto faltante en "Today are playing" ni en "for most of the people is hard", ni siquiera con reasoning `low` o pidiéndole antes la respuesta corregida. `gemini-3.6-flash` y `gemini-3.8-flash` no respondieron con esta llave (429 y timeout); Nova queda pendiente.
+- Las palabras con poca confianza resultaron ser justamente los errores del aprendiz: en la transcripción literal, "is" y "of" tenían 0.33 porque a Whisper le parecen improbables. Con el umbral inicial (0.5), la protección descartaba esas correcciones; quedó en 0.2.
+
+```bash
+cd apps/api
+uv run --group speech python -m scripts.analysis_eval -s <sesión>                   # transcripción literal + analizador
+uv run --group speech python -m scripts.analysis_eval -s <sesión> --text reference  # analiza lo que dijiste (references.tsv)
+uv run --group speech python -m scripts.voice_bench --pace
+```
 
 ## Checks
 

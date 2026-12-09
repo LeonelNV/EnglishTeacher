@@ -39,6 +39,18 @@ class Settings(BaseSettings):
     analyzer_base_url: str = ""
     analyzer_api_key: str = ""
     analyzer_reasoning_effort: str = ""
+    analyzer_max_tokens: int = 1500
+
+    # Error analysis of each learner answer (runs in the background, phase 4).
+    analysis_enabled: bool = True
+    # Literal Whisper pass for the analysis: the conversation model (small.en) tidies the
+    # learner's grammar ("Today are playing" -> "Today I'm playing"). "" = analyze the
+    # conversation transcript. Needs ~0.9 GB more VRAM.
+    analysis_stt_model: str = "large-v3-turbo"
+    # How fast skill scores move (PLAN_V1.md, section 10).
+    skill_alpha: float = 0.15
+    # On hang-up, wait at most this long for pending analyses before the summary.
+    summary_wait_s: float = 10.0
 
     # Spend guard: paid LLM calls stop once recorded spend reaches budget - margin.
     llm_budget_usd: float = 5.0

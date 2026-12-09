@@ -1,5 +1,6 @@
 """Engine setup and a small repository. Calls are synchronous (SQLite, a few ms)."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -7,7 +8,17 @@ from sqlalchemy import Engine, func, inspect, text
 from sqlmodel import Session as DBSession
 from sqlmodel import SQLModel, create_engine, select
 
-from app.models import LLMCall, Session, Turn, TurnMetrics
+from app.models import (
+    ErrorRecord,
+    FluencyRecord,
+    LLMCall,
+    Session,
+    SkillObservation,
+    SkillState,
+    Turn,
+    TurnMetrics,
+)
+from app.services.scoring import INITIAL_SCORE, update_score
 
 
 def make_engine(database_url: str) -> Engine:
@@ -115,3 +126,77 @@ class Store:
     def turns(self, session_id: str) -> list[Turn]:
         with self._db() as db:
             return list(db.exec(select(Turn).where(Turn.session_id == session_id).order_by("idx")))
+
+    # --- learning profile (phase 4) -------------------------------------------
+
+    def save_analysis(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        turn_id: int,
+        errors: list[ErrorRecord],
+        well_used: Sequence[tuple[str, str]],
+        fluency: FluencyRecord | None,
+        alpha: float,
+    ) -> None:
+        """Stores one analyzed answer and updates the skill scores, in one transaction.
+        `well_used`: (skill, area) pairs used correctly."""
+        updates: list[tuple[str, str, bool, int | None]] = [
+            (e.skill, e.area, False, e.severity) for e in errors
+        ]
+        updates += [(skill, area, True, None) for skill, area in well_used]
+        with self._db() as db:
+            for error in errors:
+                db.add(error)
+            states: dict[str, SkillState] = {}
+            for skill, area, correct, severity in updates:
+                state = states.get(skill) or db.get(SkillState, (user_id, skill))
+                if state is None:
+                    state = SkillState(user_id=user_id, skill=skill, area=area, score=INITIAL_SCORE)
+                state.score = update_score(
+                    state.score, correct=correct, severity=severity or 1, alpha=alpha
+                )
+                state.n_observations += 1
+                state.updated_at = datetime.now(UTC)
+                states[skill] = state
+                db.add(state)
+                db.add(
+                    SkillObservation(
+                        user_id=user_id,
+                        session_id=session_id,
+                        turn_id=turn_id,
+                        skill=skill,
+                        area=area,
+                        correct=correct,
+                        severity=severity,
+                        score_after=state.score,
+                    )
+                )
+            if fluency is not None:
+                db.add(fluency)
+            db.commit()
+
+    def skill_states(self, user_id: str) -> list[SkillState]:
+        with self._db() as db:
+            return list(db.exec(select(SkillState).where(SkillState.user_id == user_id)))
+
+    def session_errors(self, session_id: str) -> list[ErrorRecord]:
+        with self._db() as db:
+            query = select(ErrorRecord).where(ErrorRecord.session_id == session_id)
+            return list(db.exec(query.order_by("id")))
+
+    def session_observations(self, session_id: str) -> list[SkillObservation]:
+        with self._db() as db:
+            query = select(SkillObservation).where(SkillObservation.session_id == session_id)
+            return list(db.exec(query.order_by("id")))
+
+    def session_fluency(self, session_id: str) -> list[FluencyRecord]:
+        with self._db() as db:
+            query = select(FluencyRecord).where(FluencyRecord.session_id == session_id)
+            return list(db.exec(query.order_by("turn_id")))
+
+    def session_user(self, session_id: str) -> str:
+        with self._db() as db:
+            row = db.get(Session, session_id)
+            return row.user_id if row else "local"

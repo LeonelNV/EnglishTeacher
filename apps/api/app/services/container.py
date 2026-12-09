@@ -25,9 +25,14 @@ class Container:
     tutor_llm: LLMClient
     background_llm: LLMClient
     persona: Persona
+    # Same provider and model as background_llm, recorded as "analyzer".
+    analyzer_llm: LLMClient | None = None
     # None when the setting is "none": voice turns are refused, text still works.
     stt: STTProvider | None = None
     tts: TTSProvider | None = None
+    # Literal transcription for the error analysis (keeps the learner's own grammar);
+    # None: the analysis uses the conversation transcript.
+    analysis_stt: STTProvider | None = None
 
 
 def build_speech(settings: Settings) -> tuple[STTProvider | None, TTSProvider | None]:
@@ -51,10 +56,24 @@ def build_speech(settings: Settings) -> tuple[STTProvider | None, TTSProvider | 
     return stt, tts
 
 
+def build_analysis_stt(settings: Settings) -> STTProvider | None:
+    """The second, literal Whisper pass of the error analysis (first run downloads it)."""
+    if settings.stt_provider != "local" or not settings.analysis_stt_model:
+        return None
+    from app.providers.stt import WhisperSTT
+
+    whisper = WhisperSTT(
+        settings.analysis_stt_model, settings.whisper_device, settings.whisper_compute_type
+    )
+    whisper.warm_up()
+    return whisper
+
+
 def build_container(
     settings: Settings,
     provider_factory: ProviderFactory = build_provider,
     speech: Callable[[Settings], tuple[STTProvider | None, TTSProvider | None]] = build_speech,
+    analysis_speech: Callable[[Settings], STTProvider | None] = build_analysis_stt,
 ) -> Container:
     store = Store(make_engine(settings.database_url))
     budget = BudgetGuard(
@@ -86,6 +105,7 @@ def build_container(
 
     s = settings
     stt, tts = speech(s)
+    analysis_stt = analysis_speech(s) if s.analysis_enabled else None
     return Container(
         settings=s,
         store=store,
@@ -109,7 +129,20 @@ def build_container(
             temperature=0.2,
             reasoning_effort=s.analyzer_reasoning_effort,
         ),
+        analyzer_llm=client(
+            "analyzer",
+            s.analyzer_provider,
+            s.analyzer_model,
+            s.analyzer_base_url,
+            s.analyzer_api_key,
+            temperature=0,
+            max_tokens=s.analyzer_max_tokens,
+            reasoning_effort=s.analyzer_reasoning_effort,
+        )
+        if s.analysis_enabled
+        else None,
         persona=Persona(s.character_name, s.character_persona),
         stt=stt,
         tts=tts,
+        analysis_stt=analysis_stt,
     )
