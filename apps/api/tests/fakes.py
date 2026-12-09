@@ -11,7 +11,7 @@ from app.audio import TTS_SAMPLE_RATE
 from app.config import Settings
 from app.models import LLMCall
 from app.providers.llm import ChatMessage, TokenUsage
-from app.providers.stt import Transcript
+from app.providers.stt import Transcript, Word
 from app.services.llm_client import BudgetGuard, LLMClient
 from app.services.pricing import FREE, ModelPrice
 
@@ -125,6 +125,8 @@ def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
         # Real speech models are never loaded in tests; fakes are injected when needed.
         "stt_provider": "none",
         "tts_provider": "none",
+        # The background analysis has its own tests (test_analysis.py).
+        "analysis_enabled": False,
         **overrides,
     }
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]
@@ -147,7 +149,9 @@ class FakeSTT:
         if self.delay:
             await asyncio.sleep(self.delay)
         text = self.texts.pop(0) if self.texts else "I goed to the lake."
-        return Transcript(text=text, audio_ms=len(pcm16) / 32)
+        # One word every 0.3 s, so fluency can be computed.
+        words = [Word(w, 0.3 * i, 0.3 * i + 0.25, 0.9) for i, w in enumerate(text.split())]
+        return Transcript(text=text, audio_ms=len(pcm16) / 32, words=words)
 
 
 class FakeTTS:

@@ -7,6 +7,11 @@ latencies come from the TurnMetrics the server stores; the script also reports
 what it saw on the wire and, on one turn, interrupts the tutor (barge-in) to
 measure how fast the server stops.
 
+By default the next turn is sent as soon as a reply ends: the worst case for the
+server. `--pace` waits like a real call (Aria's audio plays, then the learner talks
+for as long as their clip lasts), which leaves room for background work such as the
+phase 4 analysis.
+
 Needs the speech group:  uv sync --group speech
     uv run uvicorn app.main:app --port 8001          # another terminal
     uv run python -m scripts.voice_bench --url ws://localhost:8001/ws/session
@@ -24,7 +29,13 @@ from typing import Any
 
 import websockets
 
-from app.audio import STT_SAMPLE_RATE, TTS_SAMPLE_RATE, float32_to_pcm16, resample
+from app.audio import (
+    STT_SAMPLE_RATE,
+    TTS_SAMPLE_RATE,
+    float32_to_pcm16,
+    resample,
+    unpack_audio_frame,
+)
 from app.config import Settings
 from app.db import Store, make_engine
 from scripts.ws_conversation import USER_TURNS
@@ -64,6 +75,7 @@ async def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--url", default="ws://localhost:8000/ws/session")
     ap.add_argument("--topic", default="my week and weekend plans")
+    ap.add_argument("--pace", action="store_true", help="wait for playback and speaking time")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 
@@ -83,14 +95,17 @@ async def main() -> None:
         session_id = ready["session_id"]
         print(f"session {session_id} | audio {ready['audio']}\n")
 
-        async def run_reply(sent_at: float, label: str, barge_in: bool = False) -> None:
+        async def run_reply(sent_at: float, label: str, barge_in: bool = False) -> float:
+            """Returns how long Aria's audio would still play after the reply ends (s)."""
             nonlocal barge_in_ms
             first_audio: float | None = None
+            audio_s = 0.0
             parts: list[str] = []
             interrupted_at: float | None = None
             while True:
                 kind, msg = await recv()
                 if kind == "audio":
+                    audio_s += len(unpack_audio_frame(msg)[2]) / 2 / TTS_SAMPLE_RATE
                     if first_audio is None:
                         first_audio = (time.perf_counter() - sent_at) * 1000
                         if barge_in:
@@ -121,16 +136,23 @@ async def main() -> None:
             flag = "  (interrupted after the 1st sentence)" if barge_in else ""
             print(f"  Aria ({label}, first audio {first_audio or 0:.0f} ms){flag}:")
             print(f"    {' '.join(parts)}\n")
+            if first_audio is None or interrupted_at is not None:
+                return 0.0
+            return max(0.0, sent_at + first_audio / 1000 + audio_s - time.perf_counter())
 
         await ws.send(json.dumps({"type": "session.start", "topic": args.topic}))
-        await run_reply(time.perf_counter(), "opening")
+        playing = await run_reply(time.perf_counter(), "opening")
         for i, (text, pcm) in enumerate(zip(USER_TURNS, audios, strict=True), start=1):
             print(f"  Learner ({i}, {len(pcm) / 2 / STT_SAMPLE_RATE:.1f} s): {text}")
             barge_in = i == BARGE_IN_TURN
+            if args.pace:
+                await asyncio.sleep(playing)  # the learner listens to Aria
             await ws.send(json.dumps({"type": "user.speech_start"}))
+            if args.pace:
+                await asyncio.sleep(len(pcm) / 2 / STT_SAMPLE_RATE)  # and talks
             await ws.send(pcm)
             await ws.send(json.dumps({"type": "user.speech_end", "client_ts": time.time()}))
-            await run_reply(time.perf_counter(), f"turn {i}", barge_in)
+            playing = await run_reply(time.perf_counter(), f"turn {i}", barge_in)
         await ws.send(json.dumps({"type": "session.end"}))
 
     store = Store(make_engine(Settings().database_url))

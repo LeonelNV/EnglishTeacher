@@ -67,3 +67,64 @@ class LLMCall(SQLModel, table=True):
     cost_usd: float = 0.0
     status: str  # "ok" | "error" | "cancelled"
     error: str | None = None
+
+
+class ErrorRecord(SQLModel, table=True):
+    """One error the analyzer found in a learner answer (PLAN_V1.md, section 8).
+
+    `turn_id` is the answer's last user turn: an answer can span several fragments.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    session_id: str = Field(foreign_key="session.id", index=True)
+    turn_id: int = Field(foreign_key="turn.id", index=True)
+    area: str
+    skill: str = Field(index=True)
+    original: str
+    correction: str
+    explanation_es: str
+    severity: int
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class SkillState(SQLModel, table=True):
+    """Current score of a skill for a user (PLAN_V1.md, section 10)."""
+
+    user_id: str = Field(primary_key=True)
+    skill: str = Field(primary_key=True)
+    area: str
+    score: float = 0.5
+    n_observations: int = 0
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class SkillObservation(SQLModel, table=True):
+    """Every score update (an error or a correct use), so trends can be drawn later."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: str = Field(index=True)
+    session_id: str = Field(foreign_key="session.id", index=True)
+    turn_id: int = Field(foreign_key="turn.id")
+    skill: str = Field(index=True)
+    area: str
+    correct: bool
+    severity: int | None = None
+    score_after: float
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class FluencyRecord(SQLModel, table=True):
+    """Fluency of one learner answer (PLAN_V1.md, section 9) and the transcript the
+    analysis used (the literal one, when available)."""
+
+    turn_id: int = Field(foreign_key="turn.id", primary_key=True)
+    session_id: str = Field(foreign_key="session.id", index=True)
+    words: int
+    wpm: float | None = None  # without the long pauses
+    long_pauses: int = 0
+    avg_pause_ms: float | None = None
+    fillers: int = 0
+    fragments: int = 1
+    speaking_ms: float = 0
+    transcript: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
