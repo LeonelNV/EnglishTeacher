@@ -9,6 +9,9 @@ import { MicVAD } from '@ricky0123/vad-web'
  * the server notices ("so right now I'm...") and waits a little longer
  * (TURN_HOLD_S); if the learner goes on, it answers both parts together.
  */
+/** A pause this long inside a turn makes the avatar nod (the turn ends at 900 ms). */
+export const NOD_PAUSE_MS = 400
+
 export const VAD_SETTINGS = {
   positiveSpeechThreshold: 0.5,
   negativeSpeechThreshold: 0.35,
@@ -25,6 +28,8 @@ export interface VoiceHandlers {
   onMisfire: () => void
   /** 16 kHz mono samples in [-1, 1]. */
   onSpeechEnd: (audio: Float32Array) => void
+  /** Speech probability of every frame (~32 ms), for pause detection. */
+  onFrame: (speechProbability: number) => void
 }
 
 export async function startVoiceInput(handlers: VoiceHandlers): Promise<MicVAD> {
@@ -37,6 +42,9 @@ export async function startVoiceInput(handlers: VoiceHandlers): Promise<MicVAD> 
     onSpeechRealStart: handlers.onSpeechStart,
     onVADMisfire: handlers.onMisfire,
     onSpeechEnd: handlers.onSpeechEnd,
+    onFrameProcessed: (probabilities) => {
+      handlers.onFrame(probabilities.isSpeech)
+    },
     startOnLoad: true,
   })
 }

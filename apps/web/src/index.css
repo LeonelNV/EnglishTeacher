@@ -1,1 +1,22 @@
 @import 'tailwindcss';
+
+/* Avatar: a small nod while the learner pauses (listen_nod). */
+@keyframes avatar-nod {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  40% {
+    transform: translateY(2.5%) rotate(-1.5deg);
+  }
+}
+
+.avatar-nod {
+  animation: avatar-nod 600ms ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-nod {
+    animation: none;
+  }
+}

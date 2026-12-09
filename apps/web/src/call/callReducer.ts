@@ -20,7 +20,7 @@ export type ChatEntry =
 
 export type CallStatus = 'idle' | 'connecting' | 'active' | 'ended'
 
-/** What the call screen shows (and, in phase 3, what the avatar does). */
+/** What the call screen's status pill shows (the avatar's pose: avatar/avatarPose.ts). */
 export type CallPhase = 'listening' | 'user_speaking' | 'thinking' | 'speaking'
 
 export interface CallState {
@@ -33,8 +33,12 @@ export interface CallState {
   /** Turns sent (text or audio) whose transcript.user has not arrived yet. */
   pendingSends: number
   userSpeaking: boolean
+  /** Pauses inside the learner's turns so far (the avatar nods on each new one). */
+  userPauses: number
   /** Sentence whose audio is playing right now. */
   tutorAudio: { turnId: number; idx: number } | null
+  /** Last sentence that started playing (kept after it ends). */
+  lastTutorAudio: { turnId: number; idx: number } | null
   /** Replies cut by barge-in: their late sentences are ignored. */
   interruptedTurns: number[]
   error: string | null
@@ -46,6 +50,7 @@ export type CallAction =
   | { type: 'user.sent' }
   | { type: 'vad.speech_start' }
   | { type: 'vad.speech_end' }
+  | { type: 'vad.pause' }
   | { type: 'audio.started'; turnId: number; idx: number }
   | { type: 'audio.idle' }
   | { type: 'barge_in'; turnId: number; playedIdx: number | null }
@@ -61,7 +66,9 @@ export const initialCallState: CallState = {
   waitingForTutor: false,
   pendingSends: 0,
   userSpeaking: false,
+  userPauses: 0,
   tutorAudio: null,
+  lastTutorAudio: null,
   interruptedTurns: [],
   error: null,
 }
@@ -96,6 +103,8 @@ export function callReducer(state: CallState, action: CallAction): CallState {
       return { ...state, waitingForTutor: true, pendingSends: state.pendingSends + 1, error: null }
     case 'vad.speech_start':
       return { ...state, userSpeaking: true }
+    case 'vad.pause':
+      return state.userSpeaking ? { ...state, userPauses: state.userPauses + 1 } : state
     case 'vad.speech_end':
       return {
         ...state,
@@ -104,8 +113,10 @@ export function callReducer(state: CallState, action: CallAction): CallState {
         pendingSends: state.pendingSends + 1,
         error: null,
       }
-    case 'audio.started':
-      return { ...state, tutorAudio: { turnId: action.turnId, idx: action.idx } }
+    case 'audio.started': {
+      const playing = { turnId: action.turnId, idx: action.idx }
+      return { ...state, tutorAudio: playing, lastTutorAudio: playing }
+    }
     case 'audio.idle':
       return { ...state, tutorAudio: null }
     case 'barge_in':
