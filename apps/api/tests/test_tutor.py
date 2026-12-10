@@ -5,7 +5,15 @@ from typing import Any
 import pytest
 
 from app.providers.llm import ChatMessage
-from app.services.tutor import CALL_CONTINUES, CALL_STARTED, SUMMARY_BATCH, Persona, Tutor
+from app.services.tutor import (
+    CALL_CONTINUES,
+    CALL_STARTED,
+    EMPTY_REPLY_NUDGE,
+    FALLBACK_REPLY,
+    SUMMARY_BATCH,
+    Persona,
+    Tutor,
+)
 from tests.fakes import FakeProvider, FakeStream, make_client
 
 PERSONA = Persona("Aria", "a 20-year-old woman who is relaxed")
@@ -109,18 +117,25 @@ async def test_interrupted_reply_keeps_only_delivered_sentences() -> None:
     assert "Four" not in tutor.history[-1].content
 
 
-async def test_empty_reply_is_retried_once() -> None:
+async def test_empty_reply_is_retried_once_with_a_nudge() -> None:
     provider = FakeProvider(replies=["", "[happy] Sorry, hi!"])
     tutor = make_tutor(provider)
     assert await collect(tutor, "hello") == ["Sorry, hi!"]
-    assert len(provider.calls) == 2
+    first, retry = provider.calls
+    assert first[-1]["content"] == "hello"
+    # Same conversation, with the note appended to the learner's message (not a new one).
+    assert retry[:-1] == first[:-1]
+    assert retry[-1] == {"role": "user", "content": f"hello\n\n{EMPTY_REPLY_NUDGE}"}
+    # The nudge is not part of the conversation memory.
+    assert [e.content for e in tutor.history] == ["hello", "[happy] Sorry, hi!"]
 
 
-async def test_two_empty_replies_give_up_without_history() -> None:
+async def test_two_empty_replies_fall_back_to_asking_again() -> None:
     provider = FakeProvider(replies=["", "   "])
     tutor = make_tutor(provider)
-    assert await collect(tutor, "hello") == []
-    assert [e.role for e in tutor.history] == ["user"]
+    assert await collect(tutor, "hello") == [FALLBACK_REPLY.text]
+    assert tutor.history[-1].content == FALLBACK_REPLY.tagged
+    assert FALLBACK_REPLY.emotion == "thinking"
 
 
 async def test_trim_last_reply_keeps_heard_sentences_or_drops_the_turn() -> None:
