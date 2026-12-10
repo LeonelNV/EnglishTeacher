@@ -1,5 +1,10 @@
 import type { Emotion } from '../avatar/emotions'
-import type { AudioCapabilities, ServerMessage } from '../ws/protocol'
+import type {
+  AnalyzedError,
+  AudioCapabilities,
+  ServerMessage,
+  SessionSummary,
+} from '../ws/protocol'
 
 export interface TutorSentence {
   idx: number
@@ -18,7 +23,17 @@ export type ChatEntry =
       interrupted: boolean
     }
 
-export type CallStatus = 'idle' | 'connecting' | 'active' | 'ended'
+/** Corrections for one answer, shown under its last learner message. */
+export interface AnswerFeedback {
+  turnIds: number[]
+  /** False when the analysis failed: nothing to show. */
+  ok: boolean
+  errors: AnalyzedError[]
+  wellUsed: string[]
+}
+
+/** `summarizing`: hung up, waiting for the session summary (the mic and audio are off). */
+export type CallStatus = 'idle' | 'connecting' | 'active' | 'summarizing' | 'ended'
 
 /** What the call screen's status pill shows (the avatar's pose: avatar/avatarPose.ts). */
 export type CallPhase = 'listening' | 'user_speaking' | 'thinking' | 'speaking'
@@ -42,11 +57,16 @@ export interface CallState {
   /** Replies cut by barge-in: their late sentences are ignored. */
   interruptedTurns: number[]
   error: string | null
+  feedback: AnswerFeedback[]
+  /** Arrives after hang-up; null if analysis is off or the call dropped. */
+  summary: SessionSummary | null
 }
 
 export type CallAction =
   | { type: 'call.connecting' }
   | { type: 'call.closed' }
+  | { type: 'call.hanging_up' }
+  | { type: 'summary.dismissed' }
   | { type: 'user.sent' }
   | { type: 'vad.speech_start' }
   | { type: 'vad.speech_end' }
@@ -71,6 +91,8 @@ export const initialCallState: CallState = {
   lastTutorAudio: null,
   interruptedTurns: [],
   error: null,
+  feedback: [],
+  summary: null,
 }
 
 export function callPhase(state: CallState): CallPhase {
@@ -78,6 +100,11 @@ export function callPhase(state: CallState): CallPhase {
   if (state.tutorAudio) return 'speaking'
   if (state.waitingForTutor) return 'thinking'
   return 'listening'
+}
+
+/** Each analyzed answer, keyed by its last learner turn (where its corrections go). */
+export function feedbackByTurn(state: CallState): Map<number, AnswerFeedback> {
+  return new Map(state.feedback.map((f) => [f.turnIds.at(-1) ?? -1, f]))
 }
 
 /** The reply still being generated, if any (its turn_end has not arrived). */
@@ -99,6 +126,18 @@ export function callReducer(state: CallState, action: CallAction): CallState {
         userSpeaking: false,
         tutorAudio: null,
       }
+    case 'call.hanging_up':
+      return {
+        ...state,
+        status: 'summarizing',
+        waitingForTutor: false,
+        pendingSends: 0,
+        userSpeaking: false,
+        tutorAudio: null,
+        error: null,
+      }
+    case 'summary.dismissed':
+      return { ...state, summary: null }
     case 'user.sent':
       return { ...state, waitingForTutor: true, pendingSends: state.pendingSends + 1, error: null }
     case 'vad.speech_start':
@@ -192,7 +231,20 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
           e.kind === 'tutor' && e.turnId === msg.turn_id ? { ...e, done: true } : e,
         ),
       }
+    case 'analysis.result': {
+      const feedback: AnswerFeedback = {
+        turnIds: msg.turn_ids,
+        ok: msg.ok,
+        errors: msg.errors,
+        wellUsed: msg.well_used,
+      }
+      return { ...state, feedback: [...state.feedback, feedback] }
+    }
+    case 'session.summary': {
+      return { ...state, summary: msg }
+    }
     case 'error':
+      if (state.status === 'summarizing') return state
       // A rejected message never gets a transcript; a failed reply still sends turn_end.
       return { ...state, error: msg.message, pendingSends: 0, waitingForTutor: false }
   }

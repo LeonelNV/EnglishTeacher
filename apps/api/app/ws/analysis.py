@@ -57,6 +57,15 @@ class AnswerPart:
     started_at: float = 0.0
 
 
+@dataclass
+class _Job:
+    parts: list[AnswerPart]
+    tutor_text: str
+    previous: asyncio.Task[None] | None
+    task: asyncio.Task[None] | None = None
+    started: bool = False
+
+
 class AnswerAnalysis:
     def __init__(
         self,
@@ -74,6 +83,7 @@ class AnswerAnalysis:
         llm = container.analyzer_llm
         self._analyzer = Analyzer(llm) if llm is not None else None
         self._last: asyncio.Task[None] | None = None
+        self._last_job: _Job | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         self.answers = 0
 
@@ -86,10 +96,22 @@ class AnswerAnalysis:
     ) -> None:
         if not parts or self._analyzer is None:
             return
-        task = asyncio.create_task(self._run(parts, tutor_text, after, self._last))
-        self._last = task
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        job = _Job(parts, tutor_text, self._last)
+        job.task = asyncio.create_task(self._run(job, after))
+        self._last, self._last_job = job.task, job
+        self._tasks.add(job.task)
+        job.task.add_done_callback(self._tasks.discard)
+
+    def take_back(self) -> tuple[list[AnswerPart], str] | None:
+        """Withdraws the last answer handed over if its analysis has not started: Aria's
+        reply was cut before the learner heard any of it, so what they say next belongs
+        to the same answer. Returns its parts and the tutor text it answered."""
+        job = self._last_job
+        if job is None or job.started or job.task is None or job.task.done():
+            return None
+        job.task.cancel()
+        self._last, self._last_job = job.previous, None
+        return job.parts, job.tutor_text
 
     async def drain(self, limit_s: float) -> None:
         """Waits for pending analyses (at most `limit_s` seconds)."""
@@ -99,19 +121,14 @@ class AnswerAnalysis:
             if late:
                 log.warning("analysis still running at the end of the call", extra={"n": len(late)})
 
-    async def _run(
-        self,
-        parts: list[AnswerPart],
-        tutor_text: str,
-        after: asyncio.Task[None] | None,
-        previous: asyncio.Task[None] | None,
-    ) -> None:
+    async def _run(self, job: _Job, after: asyncio.Task[None] | None) -> None:
         assert self._analyzer is not None
-        for task in (after, previous):
+        for task in (after, job.previous):
             if task is not None:
                 await asyncio.wait({task})  # never raises, even if it was cancelled
+        job.started = True
         try:
-            await self._analyze(parts, tutor_text)
+            await self._analyze(job.parts, job.tutor_text)
         except Exception:
             log.exception("answer analysis failed")
 
@@ -186,6 +203,7 @@ class AnswerAnalysis:
                 {
                     "type": "analysis.result",
                     "turn_ids": [p.turn_idx for p in parts],
+                    "ok": analysis is not None,
                     "transcript": answer,
                     "errors": [
                         {

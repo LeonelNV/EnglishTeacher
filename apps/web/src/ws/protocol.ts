@@ -29,6 +29,64 @@ export interface AudioCapabilities {
   output_sample_rate: number
 }
 
+export type Area = 'grammar' | 'vocabulary' | 'fluency'
+
+/** One correction of the learner's answer (`original` is quoted from what they said). */
+export interface AnalyzedError {
+  area: Area
+  skill: string
+  original: string
+  correction: string
+  /** Why, in Spanish. */
+  explanation_es: string
+  severity: 1 | 2 | 3
+}
+
+export interface FluencyStats {
+  words: number
+  wpm: number | null
+  long_pauses: number
+  avg_pause_ms: number | null
+  fillers: number
+  fragments: number
+}
+
+/** Background analysis of one answer: all the learner said between two replies. */
+export interface AnalysisResult {
+  type: 'analysis.result'
+  /** The learner turns (transcript.user turn_id) the answer is made of. */
+  turn_ids: number[]
+  /** False when the analyzer failed: no corrections, but none were checked either. */
+  ok: boolean
+  /** The literal transcript that was analyzed. */
+  transcript: string
+  errors: AnalyzedError[]
+  well_used: string[]
+  /** Null for typed answers. */
+  fluency: FluencyStats | null
+}
+
+export interface SessionSummary {
+  type: 'session.summary'
+  strengths: { skill: string; area: Area | ''; count: number }[]
+  focus_areas: {
+    skill: string
+    area: Area
+    count: number
+    example: { original: string; correction: string; explanation_es: string }
+  }[]
+  errors_by_area: Record<Area, number>
+  stats: {
+    answers: number
+    words: number
+    avg_words_per_answer: number | null
+    wpm: number | null
+    long_pauses: number
+    avg_pause_ms: number | null
+    fillers: number
+  }
+}
+
 export type ServerMessage =
   | { type: 'session.ready'; session_id: string; audio: AudioCapabilities }
   /** turn_id is null (and text empty) when the audio had no intelligible speech. */
@@ -36,6 +94,9 @@ export type ServerMessage =
   | { type: 'tutor.sentence'; turn_id: number; idx: number; text: string; emotion: Emotion }
   | { type: 'tutor.turn_end'; turn_id: number }
   | { type: 'error'; message: string }
+  | AnalysisResult
+  /** Sent after session.end, before the server closes the connection. */
+  | SessionSummary
 
 const SERVER_TYPES = new Set<string>([
   'session.ready',
@@ -43,6 +104,8 @@ const SERVER_TYPES = new Set<string>([
   'tutor.sentence',
   'tutor.turn_end',
   'error',
+  'analysis.result',
+  'session.summary',
 ])
 
 /** Parses a text frame from the server; returns null if it is not a known message. */
@@ -57,6 +120,18 @@ export function parseServerMessage(raw: string): ServerMessage | null {
   const { type } = data
   if (typeof type !== 'string' || !SERVER_TYPES.has(type)) return null
   const msg = data as ServerMessage
+  if (msg.type === 'analysis.result') {
+    if (!Array.isArray(msg.turn_ids) || !Array.isArray(msg.errors)) return null
+    return {
+      ...msg,
+      ok: (data as { ok?: unknown }).ok !== false, // missing: an older server, results are real
+      well_used: Array.isArray(msg.well_used) ? msg.well_used : [],
+    }
+  }
+  if (msg.type === 'session.summary') {
+    const ok = Array.isArray(msg.strengths) && Array.isArray(msg.focus_areas)
+    return ok && typeof msg.stats === 'object' ? msg : null
+  }
   if (msg.type === 'tutor.sentence' && !isEmotion(msg.emotion)) {
     return { ...msg, emotion: 'neutral' }
   }

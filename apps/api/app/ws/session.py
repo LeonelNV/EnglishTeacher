@@ -120,6 +120,9 @@ class ConversationSession:
         self._audio_log = AudioLog(Path(s.audio_dir), self.session_id) if s.save_audio else None
         # The learner's answer so far (its turns since Aria's last reply), for the analysis.
         self._answer_parts: list[AnswerPart] = []
+        # What Aria had said before the answer, when it was taken back from the analysis
+        # (the reply that followed it was never heard).
+        self._answer_tutor_text: str | None = None
         self._learner_speaking = False  # between user.speech_start and user.speech_end
         self._analysis = AnswerAnalysis(
             container, self.session_id, USER_ID, self._send, self._conversation_idle
@@ -246,6 +249,8 @@ class ConversationSession:
             reply = None
         if reply is not None:
             reply.heard = 0 if msg.played_idx is None else msg.played_idx + 1
+            if reply.heard == 0 and reply is self._current_reply:
+                self._take_back_answer()
         await self._cancel_reply()
         if reply is not None:
             await self._apply_barge_in(reply)
@@ -391,10 +396,22 @@ class ConversationSession:
         self._answer_parts.append(part)
         await self._send({"type": "transcript.user", "turn_id": idx, "text": text})
 
-    def _hand_over_answer(self, after: asyncio.Task[None] | None) -> None:
+    def _hand_over_answer(self, after: asyncio.Task[None] | None, tutor_text: str) -> None:
         """Sends the learner's answer so far to the background analysis."""
         parts, self._answer_parts = self._answer_parts, []
-        self._analysis.submit(parts, self._last_reply_heard(), after)
+        if self._answer_tutor_text is not None:
+            tutor_text, self._answer_tutor_text = self._answer_tutor_text, None
+        self._analysis.submit(parts, tutor_text, after)
+
+    def _take_back_answer(self) -> None:
+        """The learner talked over a reply they heard none of: they are still answering."""
+        taken = self._analysis.take_back()
+        if taken is None:
+            return
+        parts, tutor_text = taken
+        self._answer_parts = parts + self._answer_parts
+        self._answer_tutor_text = tutor_text
+        log.info("answer continues after an unheard reply", extra={"parts": len(parts)})
 
     async def _finish_call(self) -> None:
         """On hang-up: analyze the last answer, wait a little for pending analyses and
@@ -403,7 +420,7 @@ class ConversationSession:
             return
         self._cancel_hold()
         await self._cancel_reply()
-        self._hand_over_answer(None)
+        self._hand_over_answer(None, self._last_reply_heard())
         await self._analysis.drain(self._c.settings.summary_wait_s)
         store = self._c.store
         errors, observations, fluency = await asyncio.gather(
@@ -433,8 +450,7 @@ class ConversationSession:
         heard_before = self._last_reply_heard()
         self._reply_task = asyncio.create_task(self._reply(Reply(idx), timing))
         # Analyzed once this reply is synthesized, with what Aria had said as context.
-        parts, self._answer_parts = self._answer_parts, []
-        self._analysis.submit(parts, heard_before, self._reply_task)
+        self._hand_over_answer(self._reply_task, heard_before)
 
     async def _reply(self, reply: Reply, timing: TurnTiming) -> None:
         assert self._tutor is not None
@@ -579,7 +595,7 @@ class ConversationSession:
             await asyncio.gather(self._stt_task, return_exceptions=True)
         await self._cancel_reply()
         # Hung up without session.end: the last answer is still analyzed and stored.
-        self._hand_over_answer(None)
+        self._hand_over_answer(None, self._last_reply_heard())
         if self._tutor is not None:
             await self._tutor.close()
             await asyncio.to_thread(self._c.store.end_session, self.session_id)

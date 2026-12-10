@@ -89,6 +89,7 @@ def test_answer_in_two_fragments_is_analyzed_once_with_the_literal_transcript(
         summary = hang_up(ws)
 
     assert result["turn_ids"] == [1, 2]
+    assert result["ok"] is True
     assert result["transcript"] == "Today are playing the Miami Heat."
     assert [e["original"] for e in result["errors"]] == ["Today are playing"]
     assert result["well_used"] == ["present_continuous"]
@@ -136,6 +137,37 @@ def test_literal_transcription_waits_while_the_learner_speaks(
         assert literal.contexts[0] == VERBATIM_PROMPT  # then it ran
 
 
+def test_a_reply_cut_before_it_was_heard_does_not_split_the_answer(
+    tmp_path: Path, provider: FakeProvider, literal: FakeSTT
+) -> None:
+    provider.json_replies = [json.dumps({"errors": [], "well_used": []})]
+    literal.texts = ["Well, last weekend I went to the", "beach with my friends."]
+    container = build_container(
+        make_settings(tmp_path, analysis_enabled=True, turn_hold_s=0),
+        provider_factory=lambda *a, **k: provider,
+        # The first fragment sounds finished to the server ("...went to they."): it replies.
+        speech=lambda _settings: (
+            FakeSTT(["Well, last weekend I went to they.", "Beach with my friends."]),
+            FakeTTS(delay=0.3),
+        ),
+        analysis_speech=lambda _settings: literal,
+    )
+    with TestClient(create_app(container)) as client, client.websocket_connect("/ws/session") as ws:
+        start(ws)
+        speak(ws)
+        receive_until(ws, "transcript.user")
+        speak(ws)  # goes on before any of the reply is heard
+        result = receive_until(ws, "analysis.result")
+        summary = hang_up(ws)
+
+    assert result["turn_ids"] == [1, 3]
+    assert result["transcript"] == "Well, last weekend I went to the beach with my friends."
+    assert result["fluency"]["fragments"] == 2
+    analyzer_prompt = next(c for c in provider.calls if c[0]["content"].startswith("You analyze"))
+    assert 'Tutor said: "Nice! Who won?"' in analyzer_prompt[1]["content"]
+    assert summary["stats"]["answers"] == 1
+
+
 def test_the_last_answer_is_analyzed_on_hang_up(client: TestClient, provider: FakeProvider) -> None:
     provider.json_replies = [json.dumps(ERRORS)]
     with client.websocket_connect("/ws/session") as ws:
@@ -155,7 +187,7 @@ def test_typed_answers_have_no_fluency(client: TestClient, provider: FakeProvide
         receive_until_turn_end(ws)
         result = receive_until(ws, "analysis.result")
     assert result["fluency"] is None
-    assert result["errors"] == []
+    assert (result["ok"], result["errors"]) == (True, [])
 
 
 def test_analyzer_failure_does_not_touch_the_conversation(
@@ -168,7 +200,7 @@ def test_analyzer_failure_does_not_touch_the_conversation(
         events = receive_until_turn_end(ws)
         result = receive_until(ws, "analysis.result")
     assert any(k == "json" and e["type"] == "tutor.sentence" for k, e in events)
-    assert result["errors"] == []
+    assert (result["ok"], result["errors"]) == (False, [])
     # Fluency is still measured and stored.
     assert result["fluency"] is not None
     assert len(container.store.session_fluency(session_id)) == 1

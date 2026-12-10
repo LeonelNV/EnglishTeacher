@@ -12,6 +12,12 @@ import { SessionClient } from '../ws/client'
 import type { ClientMessage, ServerMessage } from '../ws/protocol'
 import { activeTutorTurn, type CallAction, type CallState } from './callReducer'
 
+/**
+ * After hang-up the server finishes pending analyses (SUMMARY_WAIT_S, 10 s by default),
+ * sends session.summary and closes. Past this, give up on the summary.
+ */
+export const SUMMARY_TIMEOUT_MS = 15_000
+
 export class VoiceCall {
   private readonly dispatch: (action: CallAction) => void
   private readonly getState: () => CallState
@@ -20,6 +26,8 @@ export class VoiceCall {
   private vad: MicVAD | null = null
   private muted = false
   private closed = false
+  private hungUp = false
+  private summaryTimer: ReturnType<typeof setTimeout> | null = null
   /** performance.now() of the last end of speech, until its reply starts sounding. */
   private speechEndAt: number | null = null
   private lastStartedTurn = -1
@@ -50,7 +58,7 @@ export class VoiceCall {
         this.onMessage(msg)
       },
       onAudio: (frame) => {
-        this.player.enqueue(frame)
+        if (!this.hungUp) this.player.enqueue(frame)
       },
     })
   }
@@ -73,14 +81,28 @@ export class VoiceCall {
     else await this.vad.start()
   }
 
+  /** Stops the mic and Aria's voice now; the connection stays open for the summary. */
   hangUp(): void {
-    if (this.client.open) this.client.send({ type: 'session.end' })
-    else void this.close()
+    if (!this.client.open) {
+      void this.close()
+      return
+    }
+    if (this.hungUp) return
+    this.hungUp = true
+    this.client.send({ type: 'session.end' })
+    this.dispatch({ type: 'call.hanging_up' })
+    this.player.stop()
+    void this.vad?.destroy()
+    this.vad = null
+    this.summaryTimer = setTimeout(() => {
+      this.client.close()
+    }, SUMMARY_TIMEOUT_MS)
   }
 
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    if (this.summaryTimer !== null) clearTimeout(this.summaryTimer)
     this.client.close()
     await this.vad?.destroy()
     await this.player.close()
@@ -120,7 +142,7 @@ export class VoiceCall {
           this.onFrame(probability)
         },
       })
-      if (this.closed) {
+      if (this.closed || this.hungUp) {
         await vad.destroy()
         return
       }

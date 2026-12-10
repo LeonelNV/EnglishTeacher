@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
+import { ANALYSIS, SUMMARY } from '../analysis/fixtures'
 import type { ServerMessage } from '../ws/protocol'
 import {
   activeTutorTurn,
   callPhase,
   callReducer,
+  feedbackByTurn,
   initialCallState,
   type CallAction,
   type CallState,
@@ -151,5 +153,62 @@ describe('callReducer', () => {
       { type: 'barge_in', turnId: 0, playedIdx: null },
     ])
     expect(state.entries).toEqual([])
+  })
+})
+
+describe('analysis and summary', () => {
+  const inCall: CallAction[] = [
+    { type: 'call.connecting' },
+    server({ type: 'session.ready', session_id: 's1', audio: AUDIO }),
+  ]
+
+  it("puts an answer's corrections under its last learner turn", () => {
+    const state = run([
+      ...inCall,
+      server(ANALYSIS),
+      server({ ...ANALYSIS, turn_ids: [4], ok: false, errors: [] }),
+    ])
+    const byTurn = feedbackByTurn(state)
+    expect([...byTurn.keys()]).toEqual([2, 4])
+    expect(byTurn.get(2)).toEqual({
+      turnIds: [1, 2],
+      ok: true,
+      errors: ANALYSIS.errors,
+      wellUsed: ['present_continuous'],
+    })
+    expect(byTurn.get(4)?.ok).toBe(false)
+  })
+
+  it('waits for the summary after hang-up and keeps it once the call closes', () => {
+    let state = run([...inCall, { type: 'vad.speech_start' }, { type: 'call.hanging_up' }])
+    expect(state.status).toBe('summarizing')
+    expect(state.userSpeaking).toBe(false)
+    expect(callPhase(state)).toBe('listening')
+    // A late error from the cancelled reply is not shown on the summary screen.
+    state = run([server({ type: 'error', message: 'oops' }), server(SUMMARY)], state)
+    expect(state.error).toBeNull()
+    state = run([{ type: 'call.closed' }], state)
+    expect(state.status).toBe('ended')
+    expect(state.summary).toEqual(SUMMARY)
+    state = run([{ type: 'summary.dismissed' }], state)
+    expect(state.summary).toBeNull()
+  })
+
+  it('ends without a summary when the server closes without one', () => {
+    const state = run([...inCall, { type: 'call.hanging_up' }, { type: 'call.closed' }])
+    expect(state.status).toBe('ended')
+    expect(state.summary).toBeNull()
+  })
+
+  it('starts the next call clean', () => {
+    const state = run([
+      ...inCall,
+      server(ANALYSIS),
+      server(SUMMARY),
+      { type: 'call.closed' },
+      { type: 'call.connecting' },
+    ])
+    expect(state.feedback).toEqual([])
+    expect(state.summary).toBeNull()
   })
 })
