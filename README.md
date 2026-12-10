@@ -2,7 +2,7 @@
 
 Tutor de inglés por voz con avatar 2D. El usuario conversa en inglés como en una llamada; el personaje (Aria) responde en tiempo casi real y cambia de expresión según lo que dice. En paralelo, un analizador detecta errores de gramática, vocabulario y fluidez, y actualiza un perfil de aprendizaje que guía las siguientes conversaciones.
 
-> **Estado:** Fase 4a (análisis, backend). Llamada por voz con Aria y su avatar. Cada respuesta del aprendiz se analiza en segundo plano: errores por habilidad, fluidez, perfil y resumen al colgar. La interfaz de correcciones y del resumen llega en la 4b. Ver el [plan de la v1](PLAN_V1.md).
+> **Estado:** Fase 4 (análisis y perfil). Llamada por voz con Aria y su avatar. Cada respuesta del aprendiz se analiza en segundo plano: las correcciones aparecen en la transcripción y, al colgar, un resumen de la llamada. Un perfil por habilidad guía las siguientes conversaciones. Ver el [plan de la v1](PLAN_V1.md).
 
 ## Arquitectura
 
@@ -36,6 +36,10 @@ Navegador (React + Vite)                 WebSocket /ws/session              Fast
   5. Guarda errores, fluidez y puntajes (`ErrorRecord`, `FluencyRecord`, `SkillState`, `SkillObservation`) y envía `analysis.result`.
 
   El puntaje de cada habilidad va de 0 a 1 y empieza en 0.5. Un acierto lo sube `α·(1−s)`; un error lo baja `α·(severidad/3)·s`, con α = `SKILL_ALPHA` (0.15). Al empezar una llamada, el tutor recibe en `PROFILE_SUMMARY` las 3 habilidades más débiles (con al menos 3 observaciones) y las 2 más fuertes. Al colgar, el servidor espera hasta `SUMMARY_WAIT_S` a los análisis pendientes y envía `session.summary`: fortalezas, 3 áreas de enfoque con un ejemplo, errores por área y estadísticas de fluidez. Un fallo del análisis solo se registra; la conversación sigue igual.
+
+  Si el aprendiz interrumpe una respuesta de Aria antes de oír nada de ella (pasa cuando el STT hace que una frase incompleta parezca terminada), el análisis recupera esa respuesta y la une a lo que dice después.
+
+  En el navegador, las correcciones aparecen bajo el último mensaje de cada respuesta: lo dicho tachado, la corrección y la explicación en español ([AnswerFeedbackCard](apps/web/src/analysis/AnswerFeedbackCard.tsx)). *Hide corrections* las oculta, y la preferencia se guarda en el navegador. Al colgar, el micrófono y el audio se cortan al instante; mientras llega `session.summary` se muestra "Preparing your summary…", y luego el [resumen](apps/web/src/analysis/SummaryPanel.tsx). Si la conexión se cierra sin resumen, se vuelve a la pantalla de inicio.
 - **Barge-in.** En cuanto el VAD oye algo, el volumen de Aria baja; cuando confirma voz (250 ms), el audio se detiene y el cliente envía `user.speech_start` con la última oración que alcanzó a sonar. El servidor cancela LLM y TTS y quita del historial (y de la base, `Turn.interrupted`) lo que no se escuchó.
 - **Pausas del aprendiz.** Si vuelve a hablar mientras se transcribe lo anterior, el servidor guarda esa parte y responde a las dos juntas cuando termina; si vuelve a hablar mientras Aria ya genera, la respuesta se cancela y la siguiente cubre ambas partes.
 - **Primer token lento.** Los modelos en la nube a veces tardan 10-20 s en empezar. Si el primer token no llega en `TUTOR_FIRST_TOKEN_TIMEOUT_S` (4 s), se cancela y se reintenta una vez.
@@ -57,6 +61,7 @@ apps/
   web/   React · Vite · TypeScript strict · Tailwind · ESLint · Prettier · Vitest
     src/audio/       VAD, reproductor por oración, PCM
     src/call/        página de la llamada, estado y VoiceCall
+    src/analysis/    correcciones y resumen de la llamada
 docker-compose.yml       docker-compose.gpu.yml (GPU para Whisper y Kokoro)
 .env.example
 ```
@@ -277,7 +282,8 @@ talk_surprised → talk_curious → (interrupción) listen_idle           (el av
 
 **El analizador con tu llamada** (`analysis_eval`, `gemini-3.5-flash-lite`, 14 respuestas, ~$0.0005 por respuesta):
 - Detecta "there is some things" → "there are", "depends of" → "depends on", "in the right side" → "on the right side", "I just relax" → "relaxed" y "most of the people" → "most people".
-- No detecta el sujeto faltante en "Today are playing" ni en "for most of the people is hard", ni siquiera con reasoning `low` o pidiéndole antes la respuesta corregida. `gemini-3.6-flash` y `gemini-3.8-flash` no respondieron con esta llave (429 y timeout); Nova queda pendiente.
+- No detecta el sujeto faltante en "Today are playing" ni en "for most of the people is hard", ni siquiera con reasoning `low` o pidiéndole antes la respuesta corregida. `gemini-3.6-flash` y `gemini-3.8-flash` no respondieron con esta llave (429 y timeout).
+- `amazon.nova-lite-v1:0` (Bedrock) cuesta un tercio (~$0.00014 por respuesta) y sí detectó el "it" que falta en "for most of the people is hard", pero inventa correcciones ("they are" → "they are winning", "left hand" → "left arm") y marca repeticiones que el prompt excluye. Se queda Gemini.
 - Las palabras con poca confianza resultaron ser justamente los errores del aprendiz: en la transcripción literal, "is" y "of" tenían 0.33 porque a Whisper le parecen improbables. Con el umbral inicial (0.5), la protección descartaba esas correcciones; quedó en 0.2.
 
 ```bash
@@ -286,6 +292,13 @@ uv run --group speech python -m scripts.analysis_eval -s <sesión>              
 uv run --group speech python -m scripts.analysis_eval -s <sesión> --text reference  # analiza lo que dijiste (references.tsv)
 uv run --group speech python -m scripts.voice_bench --pace
 ```
+
+## Resultados de la fase 4b (interfaz)
+
+Prueba E2E en Edge con micrófono falso (voz sintética con errores), contra Docker:
+- "Yesterday I have a meeting very long with my boss." → dos tarjetas: "Yesterday I have → Yesterday I had" y "a meeting very long → a very long meeting", con su explicación en español. En otra corrida también salió "I work like → I work as a software developer": el analizador no siempre marca lo mismo.
+- El STT escribió la pausa de la primera respuesta como "...I went to **they**.", así que Aria empezó a responder. El aprendiz siguió hablando antes de oírla, y las dos partes se analizaron como una sola respuesta (2 fragmentos, 1 pausa larga de 1.4 s).
+- Al colgar con un análisis pendiente, "Preparing your summary…" duró 2.3 s y el resumen ya incluyó esa respuesta. Sin análisis pendientes, el resumen llega en ~20 ms.
 
 ## Checks
 
@@ -308,5 +321,5 @@ npm run lint && npm run format:check && npm run typecheck && npm test && npm run
 - [x] **1b — Proveedores `anthropic` y `bedrock`.**
 - [x] **2 — Voz:** VAD, STT (faster-whisper), TTS (Kokoro), barge-in y métricas de latencia.
 - [x] **3 — Avatar:** máquina de estados y página `/avatar-debug`.
-- [ ] **4 — Análisis y perfil:** analizador asíncrono, fluidez, puntajes por habilidad y resumen.
+- [x] **4 — Análisis y perfil:** analizador asíncrono, fluidez, puntajes por habilidad y resumen.
 - [ ] **5 — Pulido:** vistas de perfil y métricas, evaluación del analizador y comparación de proveedores.

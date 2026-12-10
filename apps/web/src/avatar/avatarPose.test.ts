@@ -113,6 +113,12 @@ describe('avatarPose', () => {
     expect(avatarPose(done, false)).toBe('listen_idle')
   })
 
+  it('thinks while the summary is prepared', () => {
+    const state = run([...greeting, { type: 'call.hanging_up' }])
+    expect(avatarPose(state, false)).toBe('thinking')
+    expect(avatarPose(callReducer(state, { type: 'call.closed' }), false)).toBe('idle')
+  })
+
   it('counts pauses only inside the learner turn', () => {
     let state = run([...greeting, { type: 'vad.pause' }])
     expect(state.userPauses).toBe(0)

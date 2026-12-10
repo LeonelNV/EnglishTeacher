@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type SubmitEvent } from 'react'
 
+import { AnswerFeedbackCard } from '../analysis/AnswerFeedbackCard'
+import { SummarizingPanel, SummaryPanel } from '../analysis/SummaryPanel'
 import { Avatar } from '../avatar/Avatar'
 import { avatarPose } from '../avatar/avatarPose'
 import { EMOTION_CHIP } from '../avatar/emotionStyle'
@@ -7,7 +9,9 @@ import { avatarImageUrl, talkPose } from '../avatar/poses'
 import {
   callPhase,
   callReducer,
+  feedbackByTurn,
   initialCallState,
+  type AnswerFeedback,
   type CallPhase,
   type ChatEntry,
 } from './callReducer'
@@ -15,6 +19,7 @@ import { VoiceCall } from './voiceCall'
 
 const MAX_MESSAGE = 1000
 const NOD_MS = 600
+const SHOW_CORRECTIONS_KEY = 'aria.showCorrections'
 
 const PHASE_LABEL: Record<CallPhase, string> = {
   listening: 'Listening',
@@ -39,6 +44,9 @@ export function CallPage() {
   const [topic, setTopic] = useState('')
   const [draft, setDraft] = useState('')
   const [showTranscript, setShowTranscript] = useState(true)
+  const [showCorrections, setShowCorrections] = useState(
+    () => localStorage.getItem(SHOW_CORRECTIONS_KEY) !== 'false',
+  )
   const [muted, setMuted] = useState(false)
   const nodding = useNod(state.userPauses)
   const audioLevel = useCallback(() => callRef.current?.audioLevel() ?? 0, [])
@@ -57,7 +65,7 @@ export function CallPage() {
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [state.entries])
+  }, [state.entries, state.feedback])
 
   function startCall(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -74,6 +82,12 @@ export function CallPage() {
     setDraft('')
   }
 
+  function toggleCorrections() {
+    const next = !showCorrections
+    setShowCorrections(next)
+    localStorage.setItem(SHOW_CORRECTIONS_KEY, String(next))
+  }
+
   function toggleMute() {
     const next = !muted
     setMuted(next)
@@ -83,6 +97,7 @@ export function CallPage() {
   const phase = callPhase(state)
   const inCall = state.status === 'active' || state.status === 'connecting'
   const voiceIn = state.audio?.input ?? false
+  const feedback = feedbackByTurn(state)
 
   return (
     <main className="mx-auto flex h-screen max-w-3xl flex-col px-4 py-6">
@@ -114,7 +129,16 @@ export function CallPage() {
         )}
       </header>
 
-      {state.status === 'idle' || state.status === 'ended' ? (
+      {state.status === 'summarizing' ? (
+        <SummarizingPanel />
+      ) : state.status === 'ended' && state.summary ? (
+        <SummaryPanel
+          summary={state.summary}
+          onNewCall={() => {
+            dispatch({ type: 'summary.dismissed' })
+          }}
+        />
+      ) : state.status === 'idle' || state.status === 'ended' ? (
         <StartPanel
           ended={state.status === 'ended'}
           topic={topic}
@@ -138,7 +162,15 @@ export function CallPage() {
             )}
           </section>
 
-          <div className="mb-2 flex justify-end">
+          <div className="mb-2 flex justify-end gap-4">
+            <button
+              type="button"
+              onClick={toggleCorrections}
+              aria-pressed={showCorrections}
+              className="text-sm text-slate-500 underline-offset-2 hover:underline"
+            >
+              {showCorrections ? 'Hide corrections' : 'Show corrections'}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -156,7 +188,15 @@ export function CallPage() {
           >
             {showTranscript &&
               state.entries.map((entry) => (
-                <Message key={`${entry.kind}-${String(entry.turnId)}`} entry={entry} />
+                <Message
+                  key={`${entry.kind}-${String(entry.turnId)}`}
+                  entry={entry}
+                  feedback={
+                    showCorrections && entry.kind === 'user'
+                      ? feedback.get(entry.turnId)
+                      : undefined
+                  }
+                />
               ))}
             <div ref={listEndRef} />
           </section>
@@ -259,13 +299,16 @@ function StartPanel(props: {
   )
 }
 
-function Message({ entry }: { entry: ChatEntry }) {
+function Message({ entry, feedback }: { entry: ChatEntry; feedback?: AnswerFeedback }) {
   if (entry.kind === 'user') {
     return (
-      <div className="flex justify-end">
-        <p className="max-w-[80%] rounded-2xl rounded-br-sm bg-slate-900 px-4 py-2 text-white">
-          {entry.text}
-        </p>
+      <div className="space-y-1.5">
+        <div className="flex justify-end">
+          <p className="max-w-[80%] rounded-2xl rounded-br-sm bg-slate-900 px-4 py-2 text-white">
+            {entry.text}
+          </p>
+        </div>
+        {feedback && <AnswerFeedbackCard feedback={feedback} />}
       </div>
     )
   }

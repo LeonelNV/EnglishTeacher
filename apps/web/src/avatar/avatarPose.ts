@@ -19,6 +19,7 @@ import { talkPose, type AvatarPose } from './poses'
 
 export function avatarPose(state: CallState, nodding: boolean): AvatarPose {
   if (state.status === 'idle' || state.status === 'ended') return 'idle'
+  if (state.status === 'summarizing') return 'thinking'
   if (state.userSpeaking) return nodding ? 'listen_nod' : 'listen_idle'
   if (state.tutorAudio) {
     return talkPose(sentenceEmotion(state, state.tutorAudio.turnId, state.tutorAudio.idx))
