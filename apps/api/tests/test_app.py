@@ -12,6 +12,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.main import create_app
 from app.models import LLMCall, Session, TurnMetrics
 from app.services.container import Container, build_container
+from app.services.tutor import FALLBACK_REPLY
 from tests.fakes import FakeProvider, make_settings
 
 
@@ -169,14 +170,17 @@ def test_new_message_interrupts_a_reply_in_progress(
     assert not any("Five." in m["content"] for m in last_prompt)
 
 
-def test_empty_answer_reports_error(client: TestClient, provider: FakeProvider) -> None:
+def test_empty_answer_falls_back_to_asking_again(
+    client: TestClient, provider: FakeProvider
+) -> None:
     provider.replies = ["", ""]
     with client.websocket_connect("/ws/session") as ws:
         ws.receive_json()
         ws.send_json({"type": "session.start"})
         msgs = receive_until(ws, "tutor.turn_end")
-        assert [m["type"] for m in msgs] == ["error", "tutor.turn_end"]
-        assert "empty answer" in msgs[0]["message"]
+        # Aria says something instead of leaving the learner in silence.
+        assert [m["type"] for m in msgs] == ["tutor.sentence", "tutor.turn_end"]
+        assert msgs[0]["text"] == FALLBACK_REPLY.text
 
 
 def test_warmup_loads_only_local_models(tmp_path: Path) -> None:

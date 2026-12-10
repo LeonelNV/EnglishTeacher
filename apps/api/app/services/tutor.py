@@ -22,6 +22,14 @@ NO_PROFILE = "No data yet: this is one of the first conversations. Just get to k
 # Summarize evicted turns in batches, so the background model isn't called every turn.
 SUMMARY_BATCH = 4
 EMPTY_REPLY_RETRIES = 1
+# Gemini sometimes answers a specific conversation with nothing, every time (seen with
+# "For example, I rolled... The 7 Kingdong's knife."). Asking again with this note
+# appended to the learner's message got a normal reply in 8 of 8 tries.
+EMPTY_REPLY_NUDGE = "(The learner is waiting for your reply. Answer them now, in character.)"
+# Said when even the nudged retry is empty, so the learner is never left in silence.
+FALLBACK_REPLY = Sentence(
+    0, "Sorry, I lost my train of thought. Could you say that again?", Emotion.THINKING
+)
 
 
 @dataclass(frozen=True)
@@ -119,9 +127,10 @@ class Tutor:
 
         Only sentences that were actually yielded are stored in the history, so a
         reply interrupted by the learner keeps just the part that was delivered.
-        An empty completion (seen occasionally from hosted models) is retried once, and so
-        is a first attempt whose first token takes longer than `first_token_timeout`
-        (hosted models occasionally stall for 10-20 s before answering).
+        An empty completion (seen occasionally from hosted models) is retried once with
+        EMPTY_REPLY_NUDGE, and a first attempt whose first token takes longer than
+        `first_token_timeout` is retried as is (hosted models occasionally stall for
+        10-20 s before answering). If nothing comes, Aria says FALLBACK_REPLY.
         """
         if user_text is not None:
             self.add_user_message(user_text)
@@ -150,6 +159,11 @@ class Tutor:
                 if delivered:
                     break
                 log.warning("empty tutor reply", extra={"attempt": attempt + 1})
+                messages = _with_nudge(messages)
+            if not delivered:
+                log.warning("tutor fallback reply")
+                delivered.append(FALLBACK_REPLY)
+                yield FALLBACK_REPLY
         finally:
             if delivered:
                 content = " ".join(s.tagged for s in delivered)
@@ -216,3 +230,15 @@ async def _first_token_guard(stream: AsyncIterator[str], limit_s: float) -> Asyn
     yield first
     async for delta in iterator:
         yield delta
+
+
+def _with_nudge(messages: list[ChatMessage]) -> list[ChatMessage]:
+    """The same request with EMPTY_REPLY_NUDGE after the learner's last message (appended
+    to it: some APIs refuse two user messages in a row)."""
+    last = messages[-1]
+    if last["role"] != "user":
+        return [*messages, {"role": "user", "content": EMPTY_REPLY_NUDGE}]
+    if EMPTY_REPLY_NUDGE in last["content"]:
+        return messages
+    nudged: ChatMessage = {"role": "user", "content": f"{last['content']}\n\n{EMPTY_REPLY_NUDGE}"}
+    return [*messages[:-1], nudged]
