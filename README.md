@@ -57,6 +57,7 @@ apps/
     app/providers/   LLM, STT (faster-whisper) y TTS (Kokoro)
     app/services/    tutor, parser, cliente de LLM, precios, analizador, fluidez, perfil
     app/ws/          sesión WebSocket (pipeline de voz, barge-in), análisis y protocolo
+    app/routes.py    GET /api/profile y /api/metrics
     app/prompts/     prompts en Markdown (tutor.md, history_summary.md, analyzer.md)
     scripts/         benchmarks del tutor y de voz, evaluación de STT y del análisis
     eval/            set de evaluación del analizador y proveedores a comparar
@@ -64,6 +65,7 @@ apps/
     src/audio/       VAD, reproductor por oración, PCM
     src/call/        página de la llamada, estado y VoiceCall
     src/analysis/    correcciones y resumen de la llamada
+    src/views/       páginas /profile y /metrics (gráficas en SVG, sin librerías)
 docker-compose.yml       docker-compose.gpu.yml (GPU para Whisper y Kokoro)
 .env.example
 ```
@@ -364,6 +366,22 @@ uv run --group speech python -m scripts.eval_analyzer draft      # borrador de c
 ```
 
 Los casos que salen de llamadas nuevas se revisan antes de subirlos al repo, porque pueden contener datos personales.
+
+## Resultados de la fase 5b (perfil y métricas)
+
+Dos páginas nuevas, enlazadas desde el encabezado (Call · Profile · Metrics). Los enlaces se ocultan durante una llamada, porque cambiar de página la terminaría.
+
+- **`/profile`** ([ProfilePage.tsx](apps/web/src/views/ProfilePage.tsx), `GET /api/profile`):
+  - Muestra las habilidades por área. Cada una tiene su puntaje de 0 a 100, una línea con el puntaje después de cada respuesta (escala fija, con 50 como referencia) y sus errores recientes sin repetir.
+  - Arriba, "What Aria is working on": las habilidades débiles y fuertes que recibe el tutor en `PROFILE_SUMMARY`.
+  - Al final, la fluidez por llamada: palabras por minuto, muletillas por cada 100 palabras y pausas largas.
+- **`/metrics`** ([MetricsPage.tsx](apps/web/src/views/MetricsPage.tsx), `GET /api/metrics?sessions=N`):
+  - p50 y p95 de cada etapa (STT, primer token, primera oración, TTS, y el fin de tu turno → Aria habla, medido en el servidor y en el navegador), sobre las últimas 5, 10, 20 o todas las llamadas.
+  - Una tabla por llamada y otra de llamadas al LLM por propósito, con su costo.
+
+Los cálculos (percentiles, perfil, fluidez) son funciones puras con tests ([metrics.py](apps/api/app/services/metrics.py), [profile.py](apps/api/app/services/profile.py)). Las rutas son síncronas: FastAPI las corre en un hilo y las consultas a SQLite no bloquean las llamadas de voz.
+
+Las vistas muestran todo lo que hay en la base local. Eso incluye las sesiones del benchmark de voz y de las pruebas E2E, que también pasan por el análisis.
 
 ## Checks
 

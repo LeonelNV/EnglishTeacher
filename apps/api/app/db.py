@@ -6,7 +6,7 @@ from pathlib import Path
 
 from sqlalchemy import Engine, func, inspect, text
 from sqlmodel import Session as DBSession
-from sqlmodel import SQLModel, create_engine, select
+from sqlmodel import SQLModel, col, create_engine, select
 
 from app.models import (
     ErrorRecord,
@@ -200,3 +200,64 @@ class Store:
         with self._db() as db:
             row = db.get(Session, session_id)
             return row.user_id if row else "local"
+
+    # --- profile and metrics views (phase 5) ------------------------------------
+
+    def skill_observations(self, user_id: str) -> list[SkillObservation]:
+        with self._db() as db:
+            query = select(SkillObservation).where(SkillObservation.user_id == user_id)
+            return list(db.exec(query.order_by(col(SkillObservation.id))))
+
+    def user_errors(self, user_id: str) -> list[ErrorRecord]:
+        with self._db() as db:
+            query = (
+                select(ErrorRecord)
+                .join(Session, col(Session.id) == col(ErrorRecord.session_id))
+                .where(Session.user_id == user_id)
+                .order_by(col(ErrorRecord.id))
+            )
+            return list(db.exec(query))
+
+    def user_fluency(self, user_id: str) -> list[tuple[Session, FluencyRecord]]:
+        """Fluency of every analyzed answer with its call, oldest first."""
+        with self._db() as db:
+            query = (
+                select(Session, FluencyRecord)
+                .join(FluencyRecord, col(FluencyRecord.session_id) == col(Session.id))
+                .where(Session.user_id == user_id)
+                .order_by(col(Session.started_at), col(FluencyRecord.turn_id))
+            )
+            return [(s, f) for s, f in db.exec(query)]
+
+    def recent_sessions_with_metrics(self, user_id: str, limit: int | None) -> list[Session]:
+        """The last `limit` calls (all when None) with at least one measured turn,
+        newest first."""
+        with self._db() as db:
+            measured = (
+                select(Turn.session_id)
+                .join(TurnMetrics, col(TurnMetrics.turn_id) == col(Turn.id))
+                .distinct()
+            )
+            query = (
+                select(Session)
+                .where(Session.user_id == user_id, col(Session.id).in_(measured))
+                .order_by(col(Session.started_at).desc())
+            )
+            if limit is not None:
+                query = query.limit(limit)
+            return list(db.exec(query))
+
+    def turn_metrics_of(self, session_ids: Sequence[str]) -> list[tuple[str, TurnMetrics]]:
+        with self._db() as db:
+            query = (
+                select(Turn.session_id, TurnMetrics)
+                .join(Turn, col(Turn.id) == col(TurnMetrics.turn_id))
+                .where(col(Turn.session_id).in_(session_ids))
+                .order_by(col(TurnMetrics.turn_id))
+            )
+            return [(sid, m) for sid, m in db.exec(query)]
+
+    def llm_calls_of(self, session_ids: Sequence[str]) -> list[LLMCall]:
+        with self._db() as db:
+            query = select(LLMCall).where(col(LLMCall.session_id).in_(session_ids))
+            return list(db.exec(query.order_by(col(LLMCall.id))))

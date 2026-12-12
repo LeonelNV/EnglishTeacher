@@ -6,6 +6,7 @@ import { Avatar } from '../avatar/Avatar'
 import { avatarPose } from '../avatar/avatarPose'
 import { EMOTION_CHIP } from '../avatar/emotionStyle'
 import { avatarImageUrl, talkPose } from '../avatar/poses'
+import { NavLinks } from '../views/NavLinks'
 import {
   callPhase,
   callReducer,
@@ -105,6 +106,8 @@ export function CallPage() {
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Aria</h1>
           <p className="text-sm text-slate-500">Voice English tutor</p>
+          {/* Leaving the page ends the call: links only between calls. */}
+          {!inCall && <NavLinks current="call" />}
         </div>
         {inCall && (
           <div className="flex items-center gap-2">

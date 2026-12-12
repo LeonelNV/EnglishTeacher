@@ -1,0 +1,27 @@
+/** Number and date formats shared by the profile and metrics views. */
+
+export function formatMs(ms: number | null): string {
+  return ms === null ? '—' : `${Math.round(ms).toLocaleString('en-US')} ms`
+}
+
+export function formatUsd(usd: number): string {
+  return `$${usd.toFixed(usd >= 1 ? 2 : 4)}`
+}
+
+/** A 0-1 skill score as a whole number out of 100. */
+export function formatScore(score: number): string {
+  return String(Math.round(score * 100))
+}
+
+export function formatDate(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+export function formatNumber(value: number | null, digits = 0): string {
+  return value === null ? '—' : value.toFixed(digits)
+}
