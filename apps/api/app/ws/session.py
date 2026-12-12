@@ -170,7 +170,7 @@ class ConversationSession:
             return True
 
         if isinstance(msg, SessionStart):
-            await self._start(msg.topic)
+            await self._start(msg.topic, test=msg.test)
         elif isinstance(msg, UserText):
             await self._user_text(msg.text)
         elif isinstance(msg, UserSpeechStart):
@@ -186,11 +186,12 @@ class ConversationSession:
             return False
         return True
 
-    async def _start(self, topic: str | None) -> None:
+    async def _start(self, topic: str | None, *, test: bool = False) -> None:
         if self._tutor is not None:
             await self._error("session already started")
             return
-        await asyncio.to_thread(self._c.store.create_session, self.session_id, topic)
+        await asyncio.to_thread(self._c.store.create_session, self.session_id, topic, test)
+        self._analysis.update_profile = not test
         s = self._c.settings
         states = await asyncio.to_thread(self._c.store.skill_states, USER_ID)
         profile = profile_summary(states)
@@ -204,7 +205,10 @@ class ConversationSession:
             session_id=self.session_id,
             first_token_timeout=s.tutor_first_token_timeout_s,
         )
-        log.info("session started", extra={"topic": topic, "profile": profile is not None})
+        log.info(
+            "session started",
+            extra={"topic": topic, "profile": profile is not None, "test": test},
+        )
         self._start_reply(TurnTiming())
 
     async def _user_text(self, text: str) -> None:

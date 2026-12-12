@@ -213,6 +213,7 @@ def test_metrics_cover_the_last_n_calls(client: TestClient, container: Container
         "session_id": "s2",
         "started_at": body["per_session"][0]["started_at"],
         "topic": "t2",
+        "test": False,
         "turns": 2,
         "end_to_first_audio_p50": 4500.0,
         "client_end_to_audio_p50": None,
@@ -226,3 +227,93 @@ def test_metrics_cover_the_last_n_calls(client: TestClient, container: Container
     everything = client.get("/api/metrics", params={"sessions": 0}).json()
     assert everything["sessions"] == 3  # the call without measured turns is left out
     assert client.get("/api/metrics", params={"sessions": -1}).status_code == 422
+
+
+# --- test sessions and cleaning the profile ------------------------------------
+
+
+def scores(container: Container) -> dict[str, tuple[float, int]]:
+    return {
+        s.skill: (round(s.score, 6), s.n_observations)
+        for s in container.store.skill_states("local")
+    }
+
+
+def test_test_sessions_never_change_scores_and_stay_out_of_the_profile(
+    client: TestClient, container: Container
+) -> None:
+    store = container.store
+    store.create_session("real", topic=None)
+    answer(container, "real", 0, errors=[("word_order", "a car red")])
+    before = scores(container)
+
+    store.create_session("bench", topic="my week", is_test=True)
+    for i in range(3):
+        turn_id = store.add_turn("bench", i, "user", "text")
+        store.save_analysis(
+            user_id="local",
+            session_id="bench",
+            turn_id=turn_id,
+            errors=[error("bench", turn_id, "word_order", "a meeting very long")],
+            well_used=[("past_simple", "grammar")],
+            fluency=FluencyRecord(turn_id=turn_id, session_id="bench", words=10),
+            alpha=0.15,
+            update_profile=False,
+        )
+
+    assert scores(container) == before  # neither the existing skill nor a new one moved
+    body = client.get("/api/profile").json()
+    assert [s["skill"] for s in body["skills"]] == ["word_order"]
+    word_order = body["skills"][0]
+    assert len(word_order["trend"]) == 1
+    assert [e["original"] for e in word_order["recent_errors"]] == ["a car red"]
+    assert [c["session_id"] for c in body["fluency"]] == ["real"]
+    assert body["answers_analyzed"] == 1
+
+
+def test_rebuild_replays_only_the_real_calls(container: Container) -> None:
+    store = container.store
+    store.create_session("real", topic=None)
+    store.create_session("synthetic", topic=None)
+    answer(container, "synthetic", 0, errors=[("word_order", "x")])
+    answer(container, "real", 0, well_used=[("word_order", "grammar")])
+    answer(container, "synthetic", 1, errors=[("word_order", "y")])
+    assert scores(container)["word_order"][1] == 3
+
+    assert store.set_test_sessions(["synthetic", "missing"]) == 1
+    assert store.rebuild_profile("local", alpha=0.15) == 1
+    # As if only the real call had happened: one correct use from 0.5.
+    assert scores(container) == {"word_order": (0.575, 1)}
+    assert [round(o.score_after, 3) for o in store.skill_observations("local")] == [0.575]
+
+
+def test_session_start_can_mark_a_test_run(client: TestClient, container: Container) -> None:
+    with client.websocket_connect("/ws/session") as ws:
+        session_id = ws.receive_json()["session_id"]
+        ws.send_json({"type": "session.start", "test": True})
+        ws.receive_json()
+    with DBSession(container.store._engine) as db:
+        row = db.get(Session, session_id)
+        assert row is not None and row.is_test
+
+
+def test_cleanup_resolves_unique_prefixes_and_backs_up_sqlite(
+    container: Container, tmp_path: Path
+) -> None:
+    from scripts.profile_cleanup import backup, resolve
+
+    store = container.store
+    for sid in ("abc123", "abd456", "xyz789"):
+        store.create_session(sid, topic=None)
+    assert resolve(store, ["abc", "x"]) == ["abc123", "xyz789"]
+    with pytest.raises(ValueError, match="2 calls"):
+        resolve(store, ["ab"])
+    with pytest.raises(ValueError, match="no call"):
+        resolve(store, ["zzz"])
+
+    db_file = tmp_path / "copy.db"
+    db_file.write_bytes(b"data")
+    copy = backup(f"sqlite:///{db_file}")
+    assert copy is not None and copy.name.startswith("copy.db.bak-")
+    assert copy.read_bytes() == b"data"
+    assert backup(f"sqlite:///{tmp_path / 'missing.db'}") is None

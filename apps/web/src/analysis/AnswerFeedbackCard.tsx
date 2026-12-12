@@ -11,30 +11,28 @@ export function AnswerFeedbackCard({ feedback }: { feedback: AnswerFeedback }) {
   if (feedback.errors.length === 0) {
     const used = feedback.wellUsed.map(skillLabel).join(', ')
     return (
-      <p className="text-right text-xs text-emerald-700" data-testid="feedback-ok">
-        ✓ No corrections{used && <span className="text-slate-500"> · Well used: {used}</span>}
+      <p className="appear text-right text-xs font-medium text-fixed" data-testid="feedback-ok">
+        ✓ No corrections{used && <span className="text-muted"> · Well used: {used}</span>}
       </p>
     )
   }
   return (
-    <div className="flex justify-end">
+    <div className="appear flex justify-end">
       <ul
         aria-label="Corrections"
-        className="max-w-[80%] space-y-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm"
+        className="max-w-[85%] space-y-2 rounded-2xl border border-note-line bg-note px-4 py-3 text-sm sm:max-w-[80%]"
       >
         {feedback.errors.map((e, i) => (
           <li key={`${String(i)}-${e.original}`}>
             <p>
-              <del className="text-rose-700 decoration-rose-400">{e.original}</del>
-              <span aria-hidden className="mx-1.5 text-slate-400">
+              <del className="text-wrong decoration-wrong/50">{e.original}</del>
+              <span aria-hidden className="mx-1.5 text-muted">
                 →
               </span>
-              <ins className="font-medium text-emerald-800 no-underline">{e.correction}</ins>
+              <ins className="font-semibold text-fixed no-underline">{e.correction}</ins>
             </p>
-            <p lang="es" className="text-slate-700">
-              {e.explanation_es}
-            </p>
-            <p className="text-xs text-slate-400">{skillLabel(e.skill)}</p>
+            <p lang="es">{e.explanation_es}</p>
+            <p className="text-xs text-muted">{skillLabel(e.skill)}</p>
           </li>
         ))}
       </ul>

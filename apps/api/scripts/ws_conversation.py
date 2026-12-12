@@ -80,7 +80,8 @@ async def main() -> None:
             print(f"  Aria ({label}, first sentence {first or 0:.0f} ms, total {total:.0f} ms):")
             print(f"    {' '.join(parts)}\n")
 
-        await ws.send(json.dumps({"type": "session.start", "topic": args.topic}))
+        # A benchmark run: analyzed, but it never changes the learner's profile.
+        await ws.send(json.dumps({"type": "session.start", "topic": args.topic, "test": True}))
         await run_turn("opening")
         for i, text in enumerate(USER_TURNS, start=1):
             print(f"  Learner ({i}): {text}")

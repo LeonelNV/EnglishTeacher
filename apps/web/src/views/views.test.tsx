@@ -56,8 +56,8 @@ describe('NavLinks', () => {
 describe('ProfileView', () => {
   it('groups skills by area and tags what Aria practices', () => {
     const html = renderToStaticMarkup(<ProfileView profile={PROFILE} />)
-    expect(html).toContain('<span class="font-medium">Practicing:</span> Word order')
-    expect(html).toContain('<span class="font-medium">Already strong:</span> Simple past')
+    expect(html).toContain('<span class="font-semibold">Practicing:</span> Word order')
+    expect(html).toContain('<span class="font-semibold">Already strong:</span> Simple past')
     expect(html.indexOf('Grammar</h2>')).toBeLessThan(html.indexOf('Vocabulary</h2>'))
     expect(html).toMatch(/Word order<span class="[^"]*">Practice<\/span>/)
     expect(html).toContain('a meeting very long</del>')
@@ -83,6 +83,13 @@ describe('MetricsView', () => {
     expect(html).toContain('books')
     expect(html).toContain('Tutor (Aria)')
     expect(html).toContain('$0.8800 of $5.00')
+  })
+
+  it('tags benchmark and test runs', () => {
+    const [call] = METRICS.per_session
+    const tagged = { ...METRICS, per_session: [{ ...call, test: true }] }
+    expect(renderToStaticMarkup(<MetricsView metrics={METRICS} />)).not.toContain('>Test</span>')
+    expect(renderToStaticMarkup(<MetricsView metrics={tagged} />)).toContain('>Test</span>')
   })
 
   it('has an empty state', () => {

@@ -140,7 +140,8 @@ async def main() -> None:
                 return 0.0
             return max(0.0, sent_at + first_audio / 1000 + audio_s - time.perf_counter())
 
-        await ws.send(json.dumps({"type": "session.start", "topic": args.topic}))
+        # A benchmark run: analyzed, but it never changes the learner's profile.
+        await ws.send(json.dumps({"type": "session.start", "topic": args.topic, "test": True}))
         playing = await run_reply(time.perf_counter(), "opening")
         for i, (text, pcm) in enumerate(zip(USER_TURNS, audios, strict=True), start=1):
             print(f"  Learner ({i}, {len(pcm) / 2 / STT_SAMPLE_RATE:.1f} s): {text}")

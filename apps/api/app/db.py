@@ -69,9 +69,9 @@ class Store:
         # Objects stay readable after commit (they are logged and passed around).
         return DBSession(self._engine, expire_on_commit=False)
 
-    def create_session(self, session_id: str, topic: str | None) -> None:
+    def create_session(self, session_id: str, topic: str | None, is_test: bool = False) -> None:
         with self._db() as db:
-            db.add(Session(id=session_id, topic=topic))
+            db.add(Session(id=session_id, topic=topic, is_test=is_test))
             db.commit()
 
     def end_session(self, session_id: str) -> None:
@@ -139,9 +139,11 @@ class Store:
         well_used: Sequence[tuple[str, str]],
         fluency: FluencyRecord | None,
         alpha: float,
+        update_profile: bool = True,
     ) -> None:
         """Stores one analyzed answer and updates the skill scores, in one transaction.
-        `well_used`: (skill, area) pairs used correctly."""
+        `well_used`: (skill, area) pairs used correctly. With `update_profile=False`
+        (test sessions) the observations are recorded but the scores stay as they are."""
         updates: list[tuple[str, str, bool, int | None]] = [
             (e.skill, e.area, False, e.severity) for e in errors
         ]
@@ -154,13 +156,17 @@ class Store:
                 state = states.get(skill) or db.get(SkillState, (user_id, skill))
                 if state is None:
                     state = SkillState(user_id=user_id, skill=skill, area=area, score=INITIAL_SCORE)
+                elif not update_profile and skill not in states:
+                    # A loaded row is saved on commit when it changes: work on a copy.
+                    state = SkillState.model_validate(state.model_dump())
                 state.score = update_score(
                     state.score, correct=correct, severity=severity or 1, alpha=alpha
                 )
                 state.n_observations += 1
                 state.updated_at = datetime.now(UTC)
                 states[skill] = state
-                db.add(state)
+                if update_profile:
+                    db.add(state)
                 db.add(
                     SkillObservation(
                         user_id=user_id,
@@ -204,27 +210,33 @@ class Store:
     # --- profile and metrics views (phase 5) ------------------------------------
 
     def skill_observations(self, user_id: str) -> list[SkillObservation]:
+        """Observations of real calls (test sessions left out), oldest first."""
         with self._db() as db:
-            query = select(SkillObservation).where(SkillObservation.user_id == user_id)
-            return list(db.exec(query.order_by(col(SkillObservation.id))))
+            query = (
+                select(SkillObservation)
+                .join(Session, col(Session.id) == col(SkillObservation.session_id))
+                .where(SkillObservation.user_id == user_id, col(Session.is_test).is_(False))
+                .order_by(col(SkillObservation.id))
+            )
+            return list(db.exec(query))
 
     def user_errors(self, user_id: str) -> list[ErrorRecord]:
         with self._db() as db:
             query = (
                 select(ErrorRecord)
                 .join(Session, col(Session.id) == col(ErrorRecord.session_id))
-                .where(Session.user_id == user_id)
+                .where(Session.user_id == user_id, col(Session.is_test).is_(False))
                 .order_by(col(ErrorRecord.id))
             )
             return list(db.exec(query))
 
     def user_fluency(self, user_id: str) -> list[tuple[Session, FluencyRecord]]:
-        """Fluency of every analyzed answer with its call, oldest first."""
+        """Fluency of every analyzed answer of real calls, with its call, oldest first."""
         with self._db() as db:
             query = (
                 select(Session, FluencyRecord)
                 .join(FluencyRecord, col(FluencyRecord.session_id) == col(Session.id))
-                .where(Session.user_id == user_id)
+                .where(Session.user_id == user_id, col(Session.is_test).is_(False))
                 .order_by(col(Session.started_at), col(FluencyRecord.turn_id))
             )
             return [(s, f) for s, f in db.exec(query)]
@@ -261,3 +273,57 @@ class Store:
         with self._db() as db:
             query = select(LLMCall).where(col(LLMCall.session_id).in_(session_ids))
             return list(db.exec(query.order_by(col(LLMCall.id))))
+
+    # --- cleaning the profile (scripts/profile_cleanup.py) ------------------------
+
+    def sessions(self, user_id: str) -> list[Session]:
+        with self._db() as db:
+            query = select(Session).where(Session.user_id == user_id)
+            return list(db.exec(query.order_by(col(Session.started_at))))
+
+    def set_test_sessions(self, session_ids: Sequence[str], is_test: bool = True) -> int:
+        """Marks calls as tests (or back as real ones). Returns how many changed."""
+        changed = 0
+        with self._db() as db:
+            for session_id in session_ids:
+                row = db.get(Session, session_id)
+                if row is not None and row.is_test != is_test:
+                    row.is_test = is_test
+                    changed += 1
+            db.commit()
+        return changed
+
+    def rebuild_profile(self, user_id: str, alpha: float) -> int:
+        """Recomputes every skill score from scratch by replaying the observations of
+        real calls in order (the same update as during a call), and rewrites their
+        `score_after`. Observations of test sessions keep their value but no longer
+        count. Returns the number of skills."""
+        with self._db() as db:
+            for old in db.exec(select(SkillState).where(SkillState.user_id == user_id)):
+                db.delete(old)
+            db.flush()
+            query = (
+                select(SkillObservation)
+                .join(Session, col(Session.id) == col(SkillObservation.session_id))
+                .where(SkillObservation.user_id == user_id, col(Session.is_test).is_(False))
+                .order_by(col(SkillObservation.id))
+            )
+            states: dict[str, SkillState] = {}
+            for obs in db.exec(query):
+                state = states.get(obs.skill)
+                if state is None:
+                    state = SkillState(
+                        user_id=user_id, skill=obs.skill, area=obs.area, score=INITIAL_SCORE
+                    )
+                    states[obs.skill] = state
+                state.score = update_score(
+                    state.score, correct=obs.correct, severity=obs.severity or 1, alpha=alpha
+                )
+                state.n_observations += 1
+                state.updated_at = obs.created_at
+                obs.score_after = state.score
+                db.add(obs)
+            for state in states.values():
+                db.add(state)
+            db.commit()
+            return len(states)

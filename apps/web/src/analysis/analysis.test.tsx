@@ -36,7 +36,7 @@ describe('skillLabel', () => {
 describe('AnswerFeedbackCard', () => {
   it('strikes through what was said and shows the correction and the reason in Spanish', () => {
     const html = renderToStaticMarkup(<AnswerFeedbackCard feedback={FEEDBACK} />)
-    expect(html).toContain('<del class="text-rose-700 decoration-rose-400">depends of</del>')
+    expect(html).toContain('<del class="text-wrong decoration-wrong/50">depends of</del>')
     expect(html).toContain('depends on</ins>')
     expect(html).toContain('lang="es"')
     expect(html).toContain('Prepositions')

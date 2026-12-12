@@ -1,4 +1,5 @@
 import { Avatar } from '../avatar/Avatar'
+import { PhoneIcon, Sparkle } from '../design/icons'
 import type { Area, SessionSummary } from '../ws/protocol'
 import { AREA_LABEL, skillLabel } from './skills'
 
@@ -9,10 +10,12 @@ export function SummarizingPanel() {
   return (
     <section
       aria-live="polite"
-      className="m-auto flex w-full max-w-md flex-col items-center gap-4 rounded-2xl bg-slate-50 p-8"
+      className="card appear m-auto flex w-full max-w-md flex-col items-center gap-5 p-8"
     >
-      <Avatar pose="thinking" className="w-40" />
-      <p className="text-slate-600">Preparing your summary…</p>
+      <div className="stage" data-state="thinking">
+        <Avatar pose="thinking" className="w-36 sm:w-40" />
+      </div>
+      <p className="text-muted">Preparing your summary…</p>
     </section>
   )
 }
@@ -25,13 +28,15 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
   return (
     <section
       aria-label="Call summary"
-      className="m-auto flex w-full max-w-xl flex-col gap-5 overflow-y-auto rounded-2xl bg-slate-50 p-6"
+      className="card appear m-auto flex w-full max-w-xl flex-col gap-5 overflow-y-auto p-5 sm:p-6"
     >
       <div className="flex items-center gap-4">
-        <Avatar pose="talk_happy" className="w-20 shrink-0" />
+        <div className="stage shrink-0" data-state="listening">
+          <Avatar pose="talk_happy" className="w-20" />
+        </div>
         <div>
-          <h2 className="text-xl font-semibold text-slate-900">Call summary</h2>
-          <p className="text-sm text-slate-500">
+          <h2 className="heading text-2xl">Call summary</h2>
+          <p className="text-sm text-muted">
             {empty ? 'Not enough to summarize this time.' : 'Here is how it went.'}
           </p>
         </div>
@@ -52,26 +57,26 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
 
       {focus.length > 0 && (
         <div>
-          <h3 className="mb-2 font-semibold text-slate-900">Focus on</h3>
+          <h3 className="heading mb-2 text-lg">Focus on</h3>
           <ul className="space-y-3">
             {focus.map((f) => (
-              <li key={f.skill} className="rounded-xl bg-white p-3 shadow-sm">
-                <p className="font-medium text-slate-900">
+              <li key={f.skill} className="rounded-2xl border border-note-line bg-note p-3">
+                <p className="font-semibold">
                   {skillLabel(f.skill)}{' '}
-                  <span className="text-sm font-normal text-slate-500">
+                  <span className="text-sm font-normal text-muted">
                     · {f.count === 1 ? 'once' : `${String(f.count)} times`}
                   </span>
                 </p>
                 <p className="mt-1 text-sm">
-                  <del className="text-rose-700 decoration-rose-400">{f.example.original}</del>
-                  <span aria-hidden className="mx-1.5 text-slate-400">
+                  <del className="text-wrong decoration-wrong/50">{f.example.original}</del>
+                  <span aria-hidden className="mx-1.5 text-muted">
                     →
                   </span>
-                  <ins className="font-medium text-emerald-800 no-underline">
+                  <ins className="font-semibold text-fixed no-underline">
                     {f.example.correction}
                   </ins>
                 </p>
-                <p lang="es" className="text-sm text-slate-700">
+                <p lang="es" className="text-sm">
                   {f.example.explanation_es}
                 </p>
               </li>
@@ -82,13 +87,11 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
 
       {strengths.length > 0 && (
         <div>
-          <h3 className="mb-2 font-semibold text-slate-900">You did well</h3>
+          <h3 className="heading mb-2 text-lg">You did well</h3>
           <ul className="flex flex-wrap gap-2">
             {strengths.map((s) => (
-              <li
-                key={s.skill}
-                className="rounded-full bg-emerald-100 px-3 py-1 text-sm text-emerald-800"
-              >
+              <li key={s.skill} className="chip">
+                <Sparkle className="h-4 w-4" />
                 {skillLabel(s.skill)}
               </li>
             ))}
@@ -96,12 +99,8 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={props.onNewCall}
-        className="self-center rounded-xl bg-emerald-600 px-5 py-3 font-medium text-white hover:bg-emerald-700"
-      >
-        New call
+      <button type="button" onClick={props.onNewCall} className="btn btn-accent self-center">
+        <PhoneIcon /> New call
       </button>
     </section>
   )
@@ -109,9 +108,9 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
 
 function Stat({ label, value }: { label: string; value: number | string }) {
   return (
-    <div className="rounded-xl bg-white p-3 shadow-sm">
-      <dt className="text-xs text-slate-500">{label}</dt>
-      <dd className="text-lg font-semibold text-slate-900">{value}</dd>
+    <div className="rounded-2xl bg-surface-soft p-3">
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd className="heading text-xl tabular-nums">{value}</dd>
     </div>
   )
 }

@@ -15,6 +15,9 @@ class Session(SQLModel, table=True):
     started_at: datetime = Field(default_factory=utcnow)
     ended_at: datetime | None = None
     topic: str | None = None
+    # Benchmarks and end-to-end tests: analyzed like any call, but they never change
+    # the learner's skill scores and the profile view leaves them out.
+    is_test: bool = False
 
 
 class Turn(SQLModel, table=True):

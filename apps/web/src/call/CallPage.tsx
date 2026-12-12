@@ -6,6 +6,7 @@ import { Avatar } from '../avatar/Avatar'
 import { avatarPose } from '../avatar/avatarPose'
 import { EMOTION_CHIP } from '../avatar/emotionStyle'
 import { avatarImageUrl, talkPose } from '../avatar/poses'
+import { PhoneIcon, Sparkle } from '../design/icons'
 import { NavLinks } from '../views/NavLinks'
 import {
   callPhase,
@@ -27,13 +28,6 @@ const PHASE_LABEL: Record<CallPhase, string> = {
   user_speaking: 'You are speaking',
   thinking: 'Thinking…',
   speaking: 'Speaking',
-}
-
-const PHASE_STYLE: Record<CallPhase, string> = {
-  listening: 'bg-emerald-100 text-emerald-800',
-  user_speaking: 'bg-sky-100 text-sky-800',
-  thinking: 'bg-amber-100 text-amber-800',
-  speaking: 'bg-violet-100 text-violet-800',
 }
 
 /** Voice call with the tutor: avatar, status, transcript and a text fallback. */
@@ -101,11 +95,13 @@ export function CallPage() {
   const feedback = feedbackByTurn(state)
 
   return (
-    <main className="mx-auto flex h-screen max-w-3xl flex-col px-4 py-6">
-      <header className="mb-4 flex items-center justify-between gap-3">
+    <main className="mx-auto flex h-dvh max-w-3xl flex-col px-4 py-5 sm:px-6">
+      <header className="mb-4 flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Aria</h1>
-          <p className="text-sm text-slate-500">Voice English tutor</p>
+          <h1 className="heading flex items-center gap-2 text-3xl">
+            Aria <Sparkle />
+          </h1>
+          <p className="text-sm text-muted">Voice English tutor</p>
           {/* Leaving the page ends the call: links only between calls. */}
           {!inCall && <NavLinks current="call" />}
         </div>
@@ -116,7 +112,7 @@ export function CallPage() {
                 type="button"
                 onClick={toggleMute}
                 aria-pressed={muted}
-                className="rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="btn btn-quiet px-4 py-2 text-sm"
               >
                 {muted ? 'Unmute' : 'Mute'}
               </button>
@@ -124,7 +120,7 @@ export function CallPage() {
             <button
               type="button"
               onClick={() => callRef.current?.hangUp()}
-              className="rounded-full bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700"
+              className="btn btn-danger px-4 py-2 text-sm"
             >
               Hang up
             </button>
@@ -150,27 +146,29 @@ export function CallPage() {
         />
       ) : (
         <>
-          <section className="flex flex-col items-center gap-3 py-4" aria-live="polite">
-            <Avatar pose={avatarPose(state, nodding)} level={audioLevel} className="w-64 sm:w-72" />
-            <span
-              className={`rounded-full px-3 py-1 text-sm font-medium ${PHASE_STYLE[phase]}`}
-              data-testid="call-phase"
-            >
+          <section className="flex flex-col items-center gap-4 py-3" aria-live="polite">
+            <div className="stage" data-state={phase}>
+              <Avatar
+                pose={avatarPose(state, nodding)}
+                level={audioLevel}
+                className="w-44 sm:w-60"
+              />
+            </div>
+            <span className="chip" data-state={phase} data-testid="call-phase">
+              <span className="chip-dot" />
               {muted && phase === 'listening' ? 'Muted' : PHASE_LABEL[phase]}
             </span>
             {state.audio && !state.audio.input && (
-              <p className="text-sm text-slate-500">
-                Voice input is off on the server: type below.
-              </p>
+              <p className="text-sm text-muted">Voice input is off on the server: type below.</p>
             )}
           </section>
 
-          <div className="mb-2 flex justify-end gap-4">
+          <div className="mb-2 flex justify-end gap-4 text-muted">
             <button
               type="button"
               onClick={toggleCorrections}
               aria-pressed={showCorrections}
-              className="text-sm text-slate-500 underline-offset-2 hover:underline"
+              className="link text-sm underline-offset-4 hover:text-ink hover:underline"
             >
               {showCorrections ? 'Hide corrections' : 'Show corrections'}
             </button>
@@ -179,7 +177,7 @@ export function CallPage() {
               onClick={() => {
                 setShowTranscript(!showTranscript)
               }}
-              className="text-sm text-slate-500 underline-offset-2 hover:underline"
+              className="link text-sm underline-offset-4 hover:text-ink hover:underline"
             >
               {showTranscript ? 'Hide transcript' : 'Show transcript'}
             </button>
@@ -187,7 +185,7 @@ export function CallPage() {
 
           <section
             aria-label="Transcript"
-            className="flex-1 space-y-3 overflow-y-auto rounded-2xl bg-slate-50 p-4"
+            className="card flex-1 space-y-3 overflow-y-auto p-4 sm:p-5"
           >
             {showTranscript &&
               state.entries.map((entry) => (
@@ -207,7 +205,7 @@ export function CallPage() {
           {state.error && (
             <div
               role="alert"
-              className="mt-3 flex items-center justify-between rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800"
+              className="appear mt-3 flex items-center justify-between rounded-2xl border border-note-line bg-note px-4 py-2 text-sm text-wrong"
             >
               <span>{state.error}</span>
               <button
@@ -232,12 +230,12 @@ export function CallPage() {
               disabled={state.status !== 'active'}
               placeholder={voiceIn ? 'Or type in English…' : 'Write in English…'}
               aria-label="Message"
-              className="flex-1 rounded-xl border border-slate-300 px-4 py-3 focus:border-slate-500 focus:outline-none"
+              className="field flex-1"
             />
             <button
               type="submit"
               disabled={state.status !== 'active' || !draft.trim()}
-              className="rounded-xl bg-slate-900 px-5 py-3 font-medium text-white disabled:opacity-40"
+              className="btn btn-primary px-5"
             >
               Send
             </button>
@@ -273,11 +271,18 @@ function StartPanel(props: {
   return (
     <form
       onSubmit={props.onStart}
-      className="m-auto flex w-full max-w-md flex-col gap-4 rounded-2xl bg-slate-50 p-8"
+      className="card appear m-auto flex w-full max-w-md flex-col gap-5 p-6 sm:p-8"
     >
-      <Avatar pose="idle" className="mx-auto w-40" />
-      {props.ended && <p className="text-center text-slate-600">Call ended. Start another one?</p>}
-      <label className="flex flex-col gap-1 text-sm text-slate-600">
+      <div className="stage mx-auto" data-state="listening">
+        <Avatar pose="idle" className="w-36 sm:w-40" />
+      </div>
+      <div className="text-center">
+        <h2 className="heading text-2xl">
+          {props.ended ? 'Call ended. Another one?' : 'Ready when you are'}
+        </h2>
+        <p className="text-muted">Talk with Aria about anything, in English.</p>
+      </div>
+      <label className="flex flex-col gap-1.5 text-sm font-medium text-muted">
         Topic (optional)
         <input
           value={props.topic}
@@ -286,16 +291,13 @@ function StartPanel(props: {
           }}
           maxLength={200}
           placeholder="e.g. travel, my job, movies"
-          className="rounded-xl border border-slate-300 px-4 py-3 text-base text-slate-900"
+          className="field text-base"
         />
       </label>
-      <button
-        type="submit"
-        className="rounded-xl bg-emerald-600 px-5 py-3 font-medium text-white hover:bg-emerald-700"
-      >
-        Start call
+      <button type="submit" className="btn btn-accent py-3.5 text-lg">
+        <PhoneIcon /> Start call
       </button>
-      <p className="text-center text-xs text-slate-500">
+      <p className="text-center text-xs text-muted">
         Use headphones: from speakers, Aria can hear herself and stop talking.
       </p>
     </form>
@@ -305,11 +307,9 @@ function StartPanel(props: {
 function Message({ entry, feedback }: { entry: ChatEntry; feedback?: AnswerFeedback }) {
   if (entry.kind === 'user') {
     return (
-      <div className="space-y-1.5">
+      <div className="appear space-y-1.5">
         <div className="flex justify-end">
-          <p className="max-w-[80%] rounded-2xl rounded-br-sm bg-slate-900 px-4 py-2 text-white">
-            {entry.text}
-          </p>
+          <p className="bubble-user max-w-[85%] px-4 py-2.5 sm:max-w-[80%]">{entry.text}</p>
         </div>
         {feedback && <AnswerFeedbackCard feedback={feedback} />}
       </div>
@@ -317,15 +317,15 @@ function Message({ entry, feedback }: { entry: ChatEntry; feedback?: AnswerFeedb
   }
   const lastEmotion = entry.sentences.at(-1)?.emotion ?? 'neutral'
   return (
-    <div className="flex items-end gap-2">
-      <span className="h-9 w-9 shrink-0 overflow-hidden rounded-full bg-violet-50" aria-hidden>
+    <div className="appear flex items-end gap-2">
+      <span className="h-9 w-9 shrink-0 overflow-hidden rounded-full bg-primary-soft" aria-hidden>
         <img
           src={avatarImageUrl(talkPose(lastEmotion))}
           alt=""
           className="h-full w-full scale-[1.7] object-cover object-[50%_18%]"
         />
       </span>
-      <p className="max-w-[80%] rounded-2xl rounded-bl-sm bg-white px-4 py-2 text-slate-900 shadow-sm">
+      <p className="bubble-aria max-w-[85%] px-4 py-2.5 sm:max-w-[80%]">
         {entry.sentences.map((s) => (
           <span key={s.idx} className="mr-1">
             <span
@@ -336,7 +336,7 @@ function Message({ entry, feedback }: { entry: ChatEntry; feedback?: AnswerFeedb
             {s.text}
           </span>
         ))}
-        {entry.interrupted && <span className="text-slate-400"> …</span>}
+        {entry.interrupted && <span className="text-muted"> …</span>}
       </p>
     </div>
   )

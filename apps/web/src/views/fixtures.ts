@@ -63,6 +63,7 @@ export const METRICS: MetricsData = {
       session_id: 's1',
       started_at: '2026-12-10T04:11:33+00:00',
       topic: 'books',
+      test: false,
       turns: 10,
       end_to_first_audio_p50: 1748.8,
       client_end_to_audio_p50: null,

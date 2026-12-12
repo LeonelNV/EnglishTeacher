@@ -12,9 +12,12 @@ export function Meter(props: { value: number; label: string }) {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(pct)}
-      className="h-2 w-full overflow-hidden rounded-full bg-indigo-100"
+      className="h-2.5 w-full overflow-hidden rounded-full bg-primary-soft"
     >
-      <div className="h-full rounded-full bg-indigo-600" style={{ width: `${pct.toFixed(1)}%` }} />
+      <div
+        className="h-full rounded-full bg-primary transition-[width] duration-500"
+        style={{ width: `${pct.toFixed(1)}%` }}
+      />
     </div>
   )
 }
@@ -31,7 +34,7 @@ export function Sparkline(props: { values: number[]; label: string }) {
   const { values } = props
   if (values.length < 2) {
     return (
-      <span style={{ width: WIDTH }} className="shrink-0 text-center text-xs text-slate-400">
+      <span style={{ width: WIDTH }} className="shrink-0 text-center text-xs text-muted">
         —
       </span>
     )
@@ -56,19 +59,25 @@ export function Sparkline(props: { values: number[]; label: string }) {
         x2={WIDTH - PAD}
         y1={y(0.5)}
         y2={y(0.5)}
-        className="stroke-slate-300"
+        className="stroke-line"
         strokeDasharray="2 3"
         strokeWidth={1}
       />
       <polyline
         points={points}
         fill="none"
-        className="stroke-slate-400"
+        className="stroke-listening"
         strokeWidth={2}
         strokeLinejoin="round"
         strokeLinecap="round"
       />
-      <circle cx={x(last)} cy={y(end)} r={3.5} className="fill-indigo-600 stroke-white" />
+      <circle
+        cx={x(last)}
+        cy={y(end)}
+        r={4}
+        className="fill-primary stroke-surface"
+        strokeWidth={2}
+      />
       {values.map((v, i) => (
         // Hit targets larger than the line, with the value as a native tooltip.
         <circle key={i} cx={x(i)} cy={y(v)} r={6} fill="transparent">

@@ -2,7 +2,7 @@
 
 Tutor de inglés por voz con avatar 2D. El usuario conversa en inglés como en una llamada; el personaje (Aria) responde en tiempo casi real y cambia de expresión según lo que dice. En paralelo, un analizador detecta errores de gramática, vocabulario y fluidez, y actualiza un perfil de aprendizaje que guía las siguientes conversaciones.
 
-> **Estado:** Fase 4 (análisis y perfil). Llamada por voz con Aria y su avatar. Cada respuesta del aprendiz se analiza en segundo plano: las correcciones aparecen en la transcripción y, al colgar, un resumen de la llamada. Un perfil por habilidad guía las siguientes conversaciones. Ver el [plan de la v1](PLAN_V1.md).
+> **Estado:** Fase 5 (pulido). Llamada por voz con Aria y su avatar. Cada respuesta del aprendiz se analiza en segundo plano: las correcciones aparecen en la transcripción y, al colgar, un resumen de la llamada. Un perfil por habilidad guía las siguientes conversaciones, y hay vistas de perfil y de métricas. Ver el [plan de la v1](PLAN_V1.md).
 
 ## Arquitectura
 
@@ -381,7 +381,34 @@ Dos páginas nuevas, enlazadas desde el encabezado (Call · Profile · Metrics).
 
 Los cálculos (percentiles, perfil, fluidez) son funciones puras con tests ([metrics.py](apps/api/app/services/metrics.py), [profile.py](apps/api/app/services/profile.py)). Las rutas son síncronas: FastAPI las corre en un hilo y las consultas a SQLite no bloquean las llamadas de voz.
 
-Las vistas muestran todo lo que hay en la base local. Eso incluye las sesiones del benchmark de voz y de las pruebas E2E, que también pasan por el análisis.
+Las llamadas de prueba (benchmarks y E2E) aparecen en las métricas con la etiqueta *Test* y no cuentan para el perfil (ver la fase 5c).
+
+## Resultados de la fase 5c (identidad visual)
+
+Solo cambia el aspecto: las funciones y la estructura de las páginas son las mismas.
+
+- **Dirección "Lavanda":** se eligió entre dos propuestas que se vieron en el navegador. La paleta sale de los lilas del suéter de Aria, con un acento durazno cálido para las acciones principales ("Start call", "New call").
+- **Tokens:** viven en [theme.css](apps/web/src/design/theme.css) como `@theme` de Tailwind 4, así que cada color es también una utilidad (`bg-primary`, `text-muted`, `border-line`…). Todos los pares de texto y fondo cumplen un contraste de al menos 4.5:1.
+- **Tipografía:** Plus Jakarta Sans, servida desde el propio sitio (`@fontsource-variable`), sin pedirla a Google Fonts.
+- **Componentes base:** `card`, `btn-*`, `field`, `chip`, burbujas, tablas y `stage`. Se usan igual en la llamada, el resumen, el perfil y las métricas.
+- **Estados de la llamada:** el halo alrededor de Aria y el punto del indicador cambian de color con transiciones suaves. Es lila cuando escucha, durazno mientras hablas, amarillo mientras piensa y violeta con un "respiro" mientras habla. Con `prefers-reduced-motion` las animaciones se desactivan.
+- **Celular:** el diseño se ajusta desde 360 px de ancho. Las tablas se desplazan en horizontal en vez de partir las palabras.
+
+### Llamadas de prueba
+
+Los benchmarks (`voice_bench`, `ws_conversation`) y el navegador abierto con `?test` (por ejemplo `http://localhost:5173/?test`) envían `test: true` en `session.start`. Esas llamadas se guardan y se analizan igual que las demás, pero no mueven los puntajes del perfil. En las métricas llevan la etiqueta *Test*.
+
+Las llamadas hechas antes de esta fase cuentan como reales. Para limpiar el perfil se usa [profile_cleanup.py](apps/api/scripts/profile_cleanup.py):
+
+```bash
+cd apps/api
+uv run python -m scripts.profile_cleanup list                       # todas las llamadas, reales y de prueba
+uv run python -m scripts.profile_cleanup mark-test --except a1b2c3d4 # todas menos esas
+uv run python -m scripts.profile_cleanup mark-real e5f6a7b8          # deshacer
+uv run python -m scripts.profile_cleanup rebuild                     # recalcular los puntajes
+```
+
+Los ids se pueden abreviar a cualquier prefijo único. Antes de escribir, el script copia la base (`tutor.db.bak-<hora>`). No borra nada: el perfil se recalcula a partir de las observaciones de las llamadas reales, en orden.
 
 ## Checks
 
@@ -405,4 +432,8 @@ npm run lint && npm run format:check && npm run typecheck && npm test && npm run
 - [x] **2 — Voz:** VAD, STT (faster-whisper), TTS (Kokoro), barge-in y métricas de latencia.
 - [x] **3 — Avatar:** máquina de estados y página `/avatar-debug`.
 - [x] **4 — Análisis y perfil:** analizador asíncrono, fluidez, puntajes por habilidad y resumen.
-- [ ] **5 — Pulido:** vistas de perfil y métricas, evaluación del analizador y comparación de proveedores.
+- [ ] **5 — Pulido:**
+  - [x] **5a:** evaluación del analizador y comparación de proveedores.
+  - [x] **5b:** vistas de perfil y métricas.
+  - [x] **5c:** identidad visual y llamadas de prueba.
+  - [ ] **5d:** README final y prueba con un clon limpio.
