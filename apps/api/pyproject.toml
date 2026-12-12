@@ -21,6 +21,7 @@ dev = [
     "mypy>=1.13",
     "httpx2>=2.18.0",
     "pytest-asyncio>=1.5.0",
+    "pyyaml>=6.0.4",
 ]
 speech = [
     "en-core-web-sm",
