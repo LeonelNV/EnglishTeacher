@@ -59,6 +59,7 @@ apps/
     app/ws/          sesión WebSocket (pipeline de voz, barge-in), análisis y protocolo
     app/prompts/     prompts en Markdown (tutor.md, history_summary.md, analyzer.md)
     scripts/         benchmarks del tutor y de voz, evaluación de STT y del análisis
+    eval/            set de evaluación del analizador y proveedores a comparar
   web/   React · Vite · TypeScript strict · Tailwind · ESLint · Prettier · Vitest
     src/audio/       VAD, reproductor por oración, PCM
     src/call/        página de la llamada, estado y VoiceCall
@@ -300,6 +301,69 @@ Prueba E2E en Edge con micrófono falso (voz sintética con errores), contra Doc
 - "Yesterday I have a meeting very long with my boss." → dos tarjetas: "Yesterday I have → Yesterday I had" y "a meeting very long → a very long meeting", con su explicación en español. En otra corrida también salió "I work like → I work as a software developer": el analizador no siempre marca lo mismo.
 - El STT escribió la pausa de la primera respuesta como "...I went to **they**.", así que Aria empezó a responder. El aprendiz siguió hablando antes de oírla, y las dos partes se analizaron como una sola respuesta (2 fragmentos, 1 pausa larga de 1.4 s).
 - Al colgar con un análisis pendiente, "Preparing your summary…" duró 2.3 s y el resumen ya incluyó esa respuesta. Sin análisis pendientes, el resumen llega en ~20 ms.
+
+## Resultados de la fase 5a (evaluación del analizador)
+
+**El set** ([analyzer_cases.yaml](apps/api/eval/analyzer_cases.yaml)): 49 respuestas etiquetadas a mano, 47 activas (2 en `skip`), con 41 errores y 17 respuestas sin errores.
+- 29 respuestas de cuatro llamadas reales, tal como las transcribió el STT literal, con las correcciones revisadas por el aprendiz.
+- 15 respuestas escritas con errores típicos de hispanohablantes.
+- 5 respuestas escritas sin errores.
+
+Criterios: las disfluencias y el inglés informal correcto no son errores; los calcos del español que un profesor nativo corregiría sí. Una etiqueta puede aceptar varias habilidades (`skill: [word_choice, collocations]`).
+
+**Métricas** ([eval_analyzer.py](apps/api/scripts/eval_analyzer.py)):
+- **Precisión:** qué parte de las correcciones son errores reales.
+- **Recall:** qué parte de los errores encontró. Una corrección encuentra un error cuando marcan palabras que se traslapan.
+- **Skill:** de los errores encontrados, cuántos tienen una habilidad aceptada.
+- **Inventadas:** correcciones en respuestas sin errores.
+
+**Ajuste del prompt.** Una cuarta parte fija de los casos (12, por hash del id) quedó fuera mientras ajustaba [analyzer.md](apps/api/app/prompts/analyzer.md). Los ejemplos del prompt son distintos a los del set.
+- Qué se agregó:
+  - orden de palabras del español (verbo antes del sujeto, adverbio entre verbo y objeto);
+  - sujeto faltante dentro de oraciones subordinadas;
+  - "the" en vez de posesivo, y "by" para el autor de una obra;
+  - calcos y falsos amigos;
+  - una sección para elegir la habilidad: palabra distinta = vocabulario, aunque sea un verbo; tiempo equivocado = `verb_tense`;
+  - no corregir alternativas correctas, nombres propios ni palabras dichas en español a propósito.
+- La regla de nombres propios salió de un caso reservado ("George R. R. Murray → Martin"), así que la partición reservada ya no está del todo sin ver.
+
+Mismo modelo (`gemini-3.5-flash-lite`, reasoning `minimal`), los 47 casos, 2 corridas:
+
+| Prompt | Precisión | Recall | Recall vocabulario | Skill | Inventadas |
+|---|---|---|---|---|---|
+| Fase 4 | 90% | 68% | 40% | 95% | 0 de 34 |
+| Fase 5a | 89% | 77% | 60% | 92% | 3 de 34 |
+
+- Detecta 9 puntos más de errores (20 más en vocabulario) con casi la misma precisión. "I like a lot that story" ya sale como orden de palabras, no como tiempo verbal.
+- Siguen escapándose "Today are playing the Miami Heat…", "matches" en vez de "games", "small/large books" en vez de "short/long", y "relaxed" en vez de "relaxing".
+- Entre corridas iguales los números varían 2–4 puntos: el set es chico y el modelo no es determinista.
+- Reasoning `low` no da una mejora consistente: con el prompt anterior salió peor (85% / 71%) y con el final un poco mejor (tabla de abajo). Cuesta y tarda lo mismo; el analizador se queda en `minimal` hasta tener un set más grande.
+
+**Comparación de proveedores** ([compare_providers.py](apps/api/scripts/compare_providers.py), [providers.yaml](apps/api/eval/providers.yaml)). Mismo prompt, 47 casos, 2 corridas. "Costo por llamada" es lo que costaría analizar una llamada de ~10 minutos (15 respuestas):
+
+| Analizador | Precisión | Recall | Skill | Inventadas | p50 | Costo por llamada | Fallos |
+|---|---|---|---|---|---|---|---|
+| **gemini-3.5-flash-lite (minimal)** | 88% | 73% | 93% | 3 de 34 | 1023 ms | $0.0107 | 0 |
+| gemini-3.5-flash-lite (low) | 87% | 76% | 97% | 3 de 34 | 1033 ms | $0.0107 | 0 |
+| nova-micro (Bedrock) | 41% | 68% | 11% | 38 de 34 | 819 ms | $0.0015 | 0 |
+| nova-lite (Bedrock) | 41% | 78% | 34% | 46 de 34 | 1158 ms | $0.0026 | 0 |
+| gpt-oss-20b (Bedrock) | 60% | 43% | 54% | 6 de 34 | 1976 ms | $0.0034 | 2 |
+| qwen3:4b-instruct (Ollama, local) | 76% | 32% | 69% | 2 de 34 | 2033 ms | $0 | 0 |
+
+- **Gemini sigue siendo el analizador.** Es el único con precisión alta y recall aceptable. Cuesta ~1 centavo de dólar por llamada.
+- **Nova Micro y Nova Lite** son 4–7 veces más baratos y Nova Lite tiene buen recall, pero inventan más de una corrección por respuesta sin errores y casi nunca eligen bien la habilidad. Mostrarle eso al aprendiz haría más daño que bien.
+- **gpt-oss-20b** encuentra menos de la mitad de los errores y a veces devuelve JSON inválido. **qwen3:4b** local es gratis y casi no inventa, pero encuentra un tercio de los errores: sirve para correr sin internet, no como opción por defecto.
+- Gasto total registrado en Bedrock en todo el proyecto: ~$0.06 de los $5 del tope.
+
+```bash
+cd apps/api
+uv run python -m scripts.eval_analyzer run --runs 2 -v           # analizador del .env, todo el set
+uv run python -m scripts.eval_analyzer run --split tune          # solo los casos para ajustar
+uv run python -m scripts.compare_providers --runs 2 --only nova  # configs cuyo nombre contiene "nova"
+uv run --group speech python -m scripts.eval_analyzer draft      # borrador de casos desde las llamadas guardadas
+```
+
+Los casos que salen de llamadas nuevas se revisan antes de subirlos al repo, porque pueden contener datos personales.
 
 ## Checks
 

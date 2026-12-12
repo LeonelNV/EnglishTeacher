@@ -1,0 +1,508 @@
+# Analyzer evaluation set (scripts/eval_analyzer.py). Draft from the saved calls:
+# `errors` are the analyzer's proposals. Fix, remove or add them; `skill` may be a
+# list when several are right. `skip: true` for answers that cannot be judged from
+# the text. `reviewed: true` when done. `said` (when present) is what you really
+# said, from references.tsv; the analyzer sees `answer`.
+#
+# Labeling criteria used in this review:
+# - Disfluencies (fillers, repetitions, restarts, self-corrections) are NOT errors.
+# - Informal but correct spoken English (gonna, "I got a question", "pretty chill")
+#   is NOT an error.
+# - Clear calques from Spanish that a native teacher would correct ARE errors,
+#   even when the meaning is understandable.
+# - Answers whose text is an ASR artifact or has no real content are skipped.
+
+- id: call1-01
+  source: 53ef387d/001.wav
+  tutor: Hey there! How's your day going so far?
+  answer: It's going well. Um, it was pretty chill. I was in my house the entire day.
+  errors: []
+  reviewed: true
+- id: call1-02
+  source: 53ef387d/002.wav
+  tutor: Oh, totally fair! Did you just relax inside, or did you find something fun to do?
+  answer: I just relax in my home, um, and I watch the NBA.
+  # Removed "in my home -> at home": less natural, but not wrong.
+  # "I watch": per call1-03 the game is on right now, so it should be "I'm watching".
+  errors:
+  - original: I just relax
+    correction: I just relaxed
+    skill: verb_tense
+  - original: and I watch
+    correction: and I'm watching
+    skill: verb_tense
+  reviewed: true
+- id: call1-03
+  source: 53ef387d/003.wav
+  tutor: Oh, basketball! Which teams were playing today?
+  answer: Today are playing the Miami Heat and the Indiana Pacers. I'm watching the game with my cousins.
+  said: Today are playing the Miami Heat and the Indiana Pacers. I'm watching the game with my cousins.
+  # Verb-before-subject order copied from Spanish ("hoy juegan...").
+  errors:
+  - original: Today are playing the Miami Heat and the Indiana Pacers
+    correction: The Miami Heat and the Indiana Pacers are playing today
+    skill: word_order
+  reviewed: true
+- id: call1-04
+  source: 53ef387d/004.wav
+  tutor: Oh, watching with your cousins makes it way more fun. Who are you rooting for to win?
+  answer: I'm with the Miami Heat.
+  errors: []
+  reviewed: true
+- id: call1-05
+  source: 53ef387d/005.wav
+  tutor: Oh, nice choice! Are they winning right now?
+  answer: Yes, they are. Hey, I got a question. What is your name?
+  errors: []
+  reviewed: true
+- id: call1-06
+  source: 53ef387d/006.wav
+  tutor: Oh, right, I never told you! I'm Aria. So, are you a huge basketball fan, or do you mostly watch
+    just when your team is playing?
+  answer: Now I only watch when my team is playing and maybe when other interesting matches are happening.
+  # In basketball people say "games", not "matches" (calque of "partidos").
+  errors:
+  - original: other interesting matches
+    correction: other interesting games
+    skill: word_choice
+  reviewed: true
+- id: call1-07
+  source: 53ef387d/007.wav
+  tutor: Makes total sense. Do you play basketball yourself, or are you strictly a spectator?
+  answer: Yeah, I only watch it. I like to... To play it, but, um, I'm not good and I don't have a good
+    condition to do it.
+  said: Yeah, I only watch it. I like to to play it but I'm not good and I don't have a good condition
+    to do it.
+  # Better correction than "have good physical condition", which also sounds unnatural.
+  errors:
+  - original: I don't have a good condition to do it
+    correction: I'm not in good shape for it
+    skill:
+    - word_choice
+    - collocations
+  reviewed: true
+- id: call1-08
+  source: 53ef387d/009.wav
+  tutor: I feel that! Running up and down the court is way harder than it looks. Do you play any other
+    sports instead?
+  answer: Yes, I like baseball a lot and I... Actually play baseball with my, with my friends.
+  errors: []
+  reviewed: true
+- id: call1-09
+  source: 53ef387d/011.wav
+  tutor: Oh, baseball too! Do you guys play in an actual league, or is it just for fun on the weekends?
+  answer: Just for fun on the weekends.
+  errors: []
+  reviewed: true
+- id: call1-10
+  source: 53ef387d/012.wav
+  tutor: That's the best way to do it. Do you usually play a specific position, or do you just try out
+    different spots?
+  answer: Yeah, I try out different spots and I try to throw with my right hand and with my left hand.
+  errors: []
+  reviewed: true
+- id: call1-11
+  source: 53ef387d/013.wav
+  tutor: Wait, you can throw with both hands? Is it hard to switch back and forth like that?
+  answer: For me, it's not hard. I know that for most of the people is hard, but for me, it's not.
+  said: For me, it's not hard. I know that for most of the people is hard, but for me it's not.
+  errors:
+  - original: most of the people
+    correction: most people
+    skill: articles
+  - original: is hard
+    correction: it's hard
+    skill: missing_subject
+  reviewed: true
+- id: call1-12
+  source: 53ef387d/014.wav
+  tutor: That is honestly super cool. Are you ambidextrous at other things too, or just when you're playing
+    baseball?
+  answer: Um, actually there's some things that I do with my right hand and some others that I do with
+    my left hand. Um, there is not, like, um, a lot of activities that I do with both. Uh, usually I have,
+    like, a hand for, for one or another activity.
+  said: Actually, there is some things that I do with my right hand and some others that I do with my
+    left hand. There is not like a lot of activities that I do with both. Usually I have like a hand for
+    one or another activity.
+  # Kept both: in the real audio you said "there is" + plural (Spanish "hay" pattern).
+  errors:
+  - original: there's some things
+    correction: there are some things
+    skill: subject_verb_agreement
+  - original: there is not, like, um, a lot of activities
+    correction: there are not, like, um, a lot of activities
+    skill: subject_verb_agreement
+  reviewed: true
+- id: call1-13
+  source: 53ef387d/015.wav
+  tutor: That's kind of the best of both worlds. Which hand do you use when you're writing or eating?
+  answer: When I'm writing, I use the right hand and for eating, I use both. It depends of what, of, of
+    what I'm doing.
+  # Added: "the right hand" -> "my right hand" (Spanish uses the article, English the possessive).
+  errors:
+  - original: I use the right hand
+    correction: I use my right hand
+    skill: articles
+  - original: It depends of what
+    correction: It depends on what
+    skill: prepositions
+  reviewed: true
+- id: call1-14
+  source: 53ef387d/016.wav
+  tutor: Eating with both hands depending on the food? What kind of food makes you switch to your left
+    hand?
+  answer: Well, when I have to use a spoon and... I am holding something with my right hand. I take the
+    spoon with the left one and I eat with the left one, but... I don't know, sometimes I can put my glass
+    in the right side or at the left side.
+  errors:
+  - original: in the right side
+    correction: on the right side
+    skill: prepositions
+  - original: at the left side
+    correction: on the left side
+    skill: prepositions
+  reviewed: true
+- id: call2-01
+  source: a4214c95/001.wav
+  tutor: Hey there! How are you doing today, and what kind of books are you usually into?
+  answer: Well, I like fantasy books. Um... My favorite, my favorite writers are Brandon Sanderson and
+    George R. R. Murray.
+  # "Murray" is an ASR/pronunciation issue with a name, not a language error.
+  errors: []
+  reviewed: true
+- id: call2-02
+  source: a4214c95/003.wav
+  tutor: Oh, George RR Marley, I love that! What is your absolute favorite book by him?
+  answer: Well, um, the... The saga that I like from him. It's a song of ice and fire and all the books
+    of that saga, I love them.
+  # Added: authorship uses "by". "All the books..., I love them" is fine in speech.
+  errors:
+  - original: like from him
+    correction: like by him
+    skill: prepositions
+  reviewed: true
+- id: call2-03
+  source: a4214c95/006.wav
+  tutor: Oh, you love all of them? Which one did you finish reading most recently?
+  answer: It was, it's called... Uh, first thing, Danza de Dragones in Spanish, but I'm not sure how it's
+    called in English. And that's the last one that he... That key. I don't know how to say that the book
+    is out.
+  # Added: "how it's called" is a calque of "cómo se llama". The garbled end is ignored.
+  errors:
+  - original: how it's called
+    correction: what it's called
+    skill: word_choice
+  reviewed: true
+- id: call2-04
+  source: a4214c95/010.wav
+  tutor: Ah, I totally get that translation struggle. Do you mean the one that came out most recently?
+  answer: Yeah, yeah, yeah. That came out most recently.
+  errors: []
+  reviewed: true
+- id: call2-05
+  source: a4214c95/011.wav
+  tutor: What did you think about how that story went down?
+  answer: I like a lot that story because I saw, I watched the... series and at the books there are a
+    lot of characters and dramas and sub dramas that doesn't Um, take place in the series and I love that.
+  # "I like a lot that story" is word order, not tense (present is fine for an opinion).
+  errors:
+  - original: I like a lot that story
+    correction: I really like that story
+    skill: word_order
+  - original: at the books
+    correction: in the books
+    skill: prepositions
+  - original: sub dramas that doesn't
+    correction: sub dramas that don't
+    skill: subject_verb_agreement
+  reviewed: true
+- id: call2-06
+  source: a4214c95/014.wav
+  tutor: Oh, so the books have way more secret plots and hidden details than the show! How long did it
+    take you to get through all those massive books?
+  answer: Oof, um, like, four years maybe?
+  errors: []
+  reviewed: true
+- id: call2-07
+  source: a4214c95/015.wav
+  tutor: Four years is a serious dedication! Did you read them back-to-back, or did you take breaks with
+    other authors in between?
+  answer: Yeah, I took breaks, uh, because I like to read a lot, so sometimes I read, like, a long book,
+    and then one or two small books, and then I continue with a large book.
+  # Added: book length is "short/long"; "small/large" describe physical size.
+  errors:
+  - original: one or two small books
+    correction: one or two short books
+    skill: word_choice
+  - original: a large book
+    correction: a long book
+    skill: word_choice
+  reviewed: true
+- id: call2-08
+  source: a4214c95/016.wav
+  tutor: That is such a smart way to keep from getting burned out. What kind of small books do you usually
+    pick for those little breaks?
+  answer: For example, I wrote, The Seven Kingdoms knife.
+  # Probably "I read 'A Knight of the Seven Kingdoms'" misheard by ASR. Not judgeable from text.
+  skip: true
+  errors: []
+  reviewed: true
+- id: call2-09
+  source: a4214c95/018.wav
+  tutor: ''
+  answer: Hello.
+  # Empty-response turn (system artifact), not a real answer.
+  skip: true
+  errors: []
+  reviewed: true
+- id: call2-10
+  source: a4214c95/019.wav
+  tutor: Oh, you reached for the hedge knight stories! How did you like those compared to the massive
+    main novels?
+  answer: I mean, it's, it's... A little chill, so... Um, it's more relaxed to read that, because it doesn't
+    have, like, politics and all that stuff.
+  # Added: -ed vs -ing adjective (same pattern as call4-01 "tired day").
+  errors:
+  - original: it's more relaxed to read
+    correction: it's more relaxing to read
+    skill:
+    - word_form
+    - word_choice
+  reviewed: true
+- id: call3-01
+  source: e0237cdc/001.wav
+  tutor: Hey there! How's your day going so far?
+  answer: Well, I'm a little tired, but cool.
+  errors: []
+  reviewed: true
+- id: call3-02
+  source: e0237cdc/002.wav
+  tutor: Oh, long day? What made you so tired today?
+  answer: Well, I had to work and... To... Go and do some stuff.
+  errors: []
+  reviewed: true
+- id: call4-01
+  source: e0953c10/001.wav
+  tutor: Hey there! How are you doing today?
+  answer: Um, I'm fine. I'm doing well. It was a tired day, but everything is okay.
+  errors:
+  - original: It was a tired day
+    correction: It was a tiring day
+    skill:
+    - word_form
+    - word_choice
+  reviewed: true
+- id: call4-02
+  source: e0953c10/002.wav
+  tutor: Oh, a tiring day? What happened that made it so exhausting?
+  answer: Well, I have to go to my job and then to do some stuff and I just got home.
+  # Added the tense error the analyzer missed (past day, "I just got home").
+  # Removed "then to do -> then do": repeating "to" in coordinated infinitives is grammatical.
+  errors:
+  - original: I have to go to my job
+    correction: I had to go to work
+    skill: verb_tense
+  reviewed: true
+- id: call4-03
+  source: e0953c10/003.wav
+  tutor: Oh, you were super busy then! What kind of stuff did you have to run out and do after work?
+  answer: I had to buy some stuff at the store and a present for a person at the office.
+  errors: []
+  reviewed: true
+
+# --- Written cases: common errors of Spanish speakers that did not come up in the
+# calls, and answers with no errors (to count invented corrections). ---
+
+- id: written-01
+  source: written
+  tutor: How was your weekend?
+  answer: Is very hot in my city, so we stayed inside and watched movies.
+  errors:
+  - original: Is very hot
+    correction: It's very hot
+    skill: missing_subject
+  reviewed: true
+- id: written-02
+  source: written
+  tutor: What do you like about your neighborhood?
+  answer: There is many restaurants near my house, and the people are really friendly.
+  errors:
+  - original: There is many restaurants
+    correction: There are many restaurants
+    skill: subject_verb_agreement
+  reviewed: true
+- id: written-03
+  source: written
+  tutor: Do you have any brothers or sisters?
+  answer: Yes, I have one brother. He has twenty-five years and he lives in Monterrey.
+  # Removed false_friends: no false cognate here, it's a structure calque ("tener años").
+  errors:
+  - original: He has twenty-five years
+    correction: He's twenty-five
+    skill:
+    - word_choice
+    - collocations
+  reviewed: true
+- id: written-04
+  source: written
+  tutor: Is there anything you want to ask me?
+  answer: Yes, can I make you a question about your hobbies?
+  errors:
+  - original: make you a question
+    correction: ask you a question
+    skill:
+    - collocations
+    - word_choice
+  reviewed: true
+- id: written-05
+  source: written
+  tutor: What do you do for a living?
+  answer: Actually I work in a bank, but before that I was a teacher for three years.
+  errors:
+  - original: Actually I work in a bank
+    correction: Currently I work in a bank
+    skill:
+    - false_friends
+    - word_choice
+  reviewed: true
+- id: written-06
+  source: written
+  tutor: Tell me about your family.
+  answer: My sister work in a hospital and she like it a lot.
+  errors:
+  - original: My sister work
+    correction: My sister works
+    skill:
+    - third_person_s
+    - subject_verb_agreement
+  - original: she like it
+    correction: she likes it
+    skill:
+    - third_person_s
+    - subject_verb_agreement
+  reviewed: true
+- id: written-07
+  source: written
+  tutor: What did you do last weekend?
+  answer: Last weekend we goed to the beach and I buyed a hat.
+  errors:
+  - original: we goed
+    correction: we went
+    skill: past_simple_irregular
+  - original: I buyed
+    correction: I bought
+    skill: past_simple_irregular
+  reviewed: true
+- id: written-08
+  source: written
+  tutor: What kind of car do you have?
+  answer: I have a car red, it's old but it works fine.
+  errors:
+  - original: a car red
+    correction: a red car
+    skill: word_order
+  reviewed: true
+- id: written-09
+  source: written
+  tutor: I live in a small town by the coast.
+  answer: Oh, that sounds nice. And you, where you live exactly?
+  # Note: the tutor line is the user's own statement in reverse roles; still a valid case.
+  errors:
+  - original: where you live
+    correction: where do you live
+    skill: questions
+  reviewed: true
+- id: written-10
+  source: written
+  tutor: Are you married?
+  answer: Yes, I'm married with a doctor. We met in college.
+  errors:
+  - original: married with
+    correction: married to
+    skill: prepositions
+  reviewed: true
+- id: written-11
+  source: written
+  tutor: What are you reading these days?
+  answer: I'm reading two books. They are very interestings books about history.
+  errors:
+  - original: very interestings books
+    correction: very interesting books
+    skill:
+    - plurals
+    - word_form
+  reviewed: true
+- id: written-12
+  source: written
+  tutor: Who helps you when you have a problem?
+  answer: My mom. She always gives me very good advices.
+  errors:
+  - original: very good advices
+    correction: very good advice
+    skill: countable_uncountable
+  reviewed: true
+- id: written-13
+  source: written
+  tutor: Have you ever been to Europe?
+  answer: Yes, I have been in Paris last year with my wife.
+  errors:
+  - original: I have been in Paris last year
+    correction: I was in Paris last year
+    skill:
+    - present_perfect
+    - verb_tense
+  reviewed: true
+- id: written-14
+  source: written
+  tutor: Are you happy at your job?
+  answer: Not really. I'm thinking to change my job next year.
+  errors:
+  - original: thinking to change
+    correction: thinking about changing
+    skill:
+    - gerund_infinitive
+    - prepositions
+  reviewed: true
+- id: written-15
+  source: written
+  tutor: What's your favorite food?
+  answer: I like very much the pizza, especially with pineapple.
+  errors:
+  - original: like very much the pizza
+    correction: like pizza very much
+    skill: word_order
+  - original: the pizza
+    correction: pizza
+    skill: articles
+  reviewed: true
+- id: written-16
+  source: written
+  tutor: Did you do anything fun on Saturday?
+  answer: Yeah, I went to the movies with my girlfriend. We watched a horror movie and it was kind of
+    scary.
+  errors: []
+  reviewed: true
+- id: written-17
+  source: written
+  tutor: Do you have any pets?
+  answer: Not really, I'm more of a cat person, but I don't have one right now.
+  errors: []
+  reviewed: true
+- id: written-18
+  source: written
+  tutor: Do you cook a lot?
+  answer: Honestly, I don't cook much. I usually order food or eat something quick.
+  errors: []
+  reviewed: true
+- id: written-19
+  source: written
+  tutor: Where would you like to travel?
+  answer: Um, I think I'd like to visit Japan someday, because the food looks amazing.
+  errors: []
+  reviewed: true
+- id: written-20
+  source: written
+  tutor: Any plans for tonight?
+  answer: Yeah, we're gonna watch the game at my uncle's place, so, uh, it's gonna be fun.
+  errors: []
+  reviewed: true
