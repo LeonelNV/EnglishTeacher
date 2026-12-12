@@ -1,0 +1,33 @@
+# Analyzer configurations compared by scripts/compare_providers.py. Each one overrides
+# the ANALYZER_* settings of .env; the API key of .env is kept only when the base URL is
+# the same. `rpm`: max calls per minute (Gemini's limit on this key is ~14 in a burst).
+- name: gemini-3.5-flash-lite (minimal)
+  provider: openai_compatible
+  model: gemini-3.5-flash-lite
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  reasoning_effort: minimal
+  rpm: 10
+- name: gemini-3.5-flash-lite (low)
+  provider: openai_compatible
+  model: gemini-3.5-flash-lite
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  reasoning_effort: low
+  rpm: 10
+- name: nova-micro (Bedrock)
+  provider: bedrock
+  model: amazon.nova-micro-v1:0
+  rpm: 30
+- name: nova-lite (Bedrock)
+  provider: bedrock
+  model: amazon.nova-lite-v1:0
+  rpm: 30
+- name: gpt-oss-20b (Bedrock)
+  provider: bedrock
+  model: openai.gpt-oss-20b-1:0
+  reasoning_effort: low
+  rpm: 30
+- name: qwen3:4b-instruct (Ollama, local)
+  provider: openai_compatible
+  model: qwen3:4b-instruct
+  base_url: http://localhost:11434/v1
+  rpm: 0
