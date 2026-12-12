@@ -1,3 +1,5 @@
+import { Sparkle } from '../design/icons'
+
 export type Page = 'call' | 'profile' | 'metrics'
 
 const LINKS: { page: Page; href: string; label: string }[] = [
@@ -9,20 +11,19 @@ const LINKS: { page: Page; href: string; label: string }[] = [
 /** Links between the three pages (plain links: each page loads on its own). */
 export function NavLinks(props: { current: Page }) {
   return (
-    <nav aria-label="Pages" className="mt-1 flex gap-1 text-sm">
-      {LINKS.map((link, i) => (
-        <span key={link.page} className="flex items-center gap-1">
-          {i > 0 && (
-            <span aria-hidden className="text-slate-300">
-              ·
-            </span>
-          )}
+    <nav aria-label="Pages" className="mt-1.5 flex gap-4 text-sm">
+      {LINKS.map((link) => (
+        <span key={link.page}>
           {link.page === props.current ? (
-            <a href={link.href} aria-current="page" className="font-medium text-indigo-700">
+            <a
+              href={link.href}
+              aria-current="page"
+              className="link font-semibold text-ink underline decoration-accent decoration-[3px] underline-offset-[6px]"
+            >
               {link.label}
             </a>
           ) : (
-            <a href={link.href} className="text-slate-500 hover:text-slate-900">
+            <a href={link.href} className="link text-muted transition-colors hover:text-ink">
               {link.label}
             </a>
           )}
@@ -36,8 +37,10 @@ export function NavLinks(props: { current: Page }) {
 export function PageHeader(props: { current: Page; subtitle: string }) {
   return (
     <header className="mb-6">
-      <h1 className="text-2xl font-semibold text-slate-900">Aria</h1>
-      <p className="text-sm text-slate-500">{props.subtitle}</p>
+      <h1 className="heading flex items-center gap-2 text-3xl">
+        Aria <Sparkle />
+      </h1>
+      <p className="text-sm text-muted">{props.subtitle}</p>
       <NavLinks current={props.current} />
     </header>
   )

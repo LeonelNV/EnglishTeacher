@@ -97,6 +97,7 @@ def metrics_view(
                 "session_id": s.id,
                 "started_at": s.started_at.isoformat(),
                 "topic": s.topic,
+                "test": s.is_test,
                 "turns": len(rows),
                 "end_to_first_audio_p50": _rounded(percentile(server, 50)),
                 "client_end_to_audio_p50": _rounded(percentile(client, 50)),

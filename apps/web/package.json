@@ -16,6 +16,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@ricky0123/vad-web": "^0.0.31",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

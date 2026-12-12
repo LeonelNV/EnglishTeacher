@@ -31,10 +31,14 @@ export function MetricsPage() {
   const [range, setRange] = useState<Range>(10)
   const metrics = useJson(`/api/metrics?sessions=${String(range)}`, parseMetrics)
   return (
-    <main className="mx-auto max-w-3xl px-4 py-6">
+    <main className="mx-auto max-w-3xl px-4 py-5 sm:px-6">
       <PageHeader current="metrics" subtitle="Latency and usage" />
-      <div role="group" aria-label="Calls to include" className="mb-6 flex items-center gap-2">
-        <span className="text-sm text-slate-500">Last</span>
+      <div
+        role="group"
+        aria-label="Calls to include"
+        className="mb-6 flex flex-wrap items-center gap-2"
+      >
+        <span className="text-sm text-muted">Last</span>
         {RANGES.map((r) => (
           <button
             key={r}
@@ -43,16 +47,12 @@ export function MetricsPage() {
             onClick={() => {
               setRange(r)
             }}
-            className={`rounded-full px-3 py-1 text-sm ${
-              r === range
-                ? 'bg-indigo-600 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
+            className={`btn px-3.5 py-1 text-sm ${r === range ? 'btn-primary' : 'btn-quiet'}`}
           >
             {r === 0 ? 'All' : r}
           </button>
         ))}
-        <span className="text-sm text-slate-500">calls</span>
+        <span className="text-sm text-muted">calls</span>
       </div>
       {metrics.status === 'ready' ? (
         <MetricsView metrics={metrics.data} />
@@ -66,14 +66,14 @@ export function MetricsPage() {
 export function MetricsView({ metrics }: { metrics: MetricsData }) {
   if (metrics.sessions === 0) {
     return (
-      <p className="rounded-2xl bg-slate-50 p-6 text-slate-600">
+      <p className="card appear p-6 text-muted">
         No measured calls yet. Latency is recorded on every answer from Aria.
       </p>
     )
   }
   const { budget } = metrics
   return (
-    <div className="flex flex-col gap-8">
+    <div className="appear flex flex-col gap-8">
       <dl className="grid grid-cols-3 gap-3">
         <Stat label="Calls" value={metrics.sessions} />
         <Stat label="Answers from Aria" value={metrics.turns} />
@@ -85,6 +85,7 @@ export function MetricsView({ metrics }: { metrics: MetricsData }) {
 
       <Table
         title="Latency per stage"
+        wrapFirst
         note="p50: half of Aria's answers were at least this fast. p95: all but the slowest 5%."
         head={['Stage', 'p50', 'p95', 'Answers']}
         rows={metrics.latency.map((s) => ({
@@ -96,14 +97,21 @@ export function MetricsView({ metrics }: { metrics: MetricsData }) {
 
       <Table
         title="Per call"
-        note="Median wait from the end of your answer to Aria's first sound."
+        note="Median wait from the end of your answer to Aria's first sound. Test: a benchmark or test run, left out of your profile."
         head={['Call', 'Topic', 'Answers', 'Server p50', 'Browser p50', 'Cost']}
         textColumns={2}
         rows={metrics.per_session.map((s) => ({
           key: s.session_id,
           cells: [
             formatDate(s.started_at),
-            s.topic ?? '—',
+            <span key="topic" className="flex items-center gap-2">
+              {s.topic ?? '—'}
+              {s.test && (
+                <span className="rounded-full bg-surface-soft px-2 py-0.5 text-xs font-semibold text-muted">
+                  Test
+                </span>
+              )}
+            </span>,
             s.turns,
             formatMs(s.end_to_first_audio_p50),
             formatMs(s.client_end_to_audio_p50),
@@ -135,7 +143,7 @@ export function MetricsView({ metrics }: { metrics: MetricsData }) {
 interface Row {
   key: string
   strong?: boolean
-  cells: (string | number)[]
+  cells: React.ReactNode[]
 }
 
 /** A titled table: the first `textColumns` columns are text, the rest numbers
@@ -146,34 +154,34 @@ function Table(props: {
   head: string[]
   rows: Row[]
   textColumns?: number
+  /** Let the first column wrap (long labels) while the rest stays on one line. */
+  wrapFirst?: boolean
 }) {
   const id = `table-${props.title.toLowerCase().replaceAll(' ', '-')}`
-  const align = (i: number) => (i >= (props.textColumns ?? 1) ? 'text-right' : '')
+  const align = (i: number) =>
+    `${i >= (props.textColumns ?? 1) ? 'text-right' : ''} ${i === 0 && props.wrapFirst ? 'wrap' : ''}`
   return (
     <section aria-labelledby={id}>
-      <h2 id={id} className="text-lg font-semibold text-slate-900">
+      <h2 id={id} className="heading text-xl">
         {props.title}
       </h2>
-      <p className="mb-2 text-sm text-slate-500">{props.note}</p>
-      <div className="overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-100">
-        <table className="w-full text-sm">
-          <thead className="text-left text-slate-500">
+      <p className="mb-2 text-sm text-muted">{props.note}</p>
+      <div className="card overflow-x-auto">
+        <table className="data-table w-full text-sm">
+          <thead className="text-left text-muted">
             <tr>
               {props.head.map((h, i) => (
-                <th key={h} className={`px-4 py-2 font-medium ${align(i)}`}>
+                <th key={h} className={`px-4 py-2.5 font-semibold ${align(i)}`}>
                   {h}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 tabular-nums">
+          <tbody className="tabular-nums [&>tr]:border-t [&>tr]:border-line/70">
             {props.rows.map((row) => (
-              <tr
-                key={row.key}
-                className={row.strong ? 'font-semibold text-slate-900' : 'text-slate-700'}
-              >
+              <tr key={row.key} className={row.strong ? 'bg-surface-soft font-semibold' : ''}>
                 {row.cells.map((cell, i) => (
-                  <td key={i} className={`px-4 py-2 ${align(i)}`}>
+                  <td key={i} className={`px-4 py-2.5 ${align(i)}`}>
                     {cell}
                   </td>
                 ))}

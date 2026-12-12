@@ -48,7 +48,11 @@ export class VoiceCall {
     this.client = new SessionClient({
       onStatus: (status) => {
         if (status === 'open') {
-          this.client.send({ type: 'session.start', ...(topic ? { topic } : {}) })
+          this.client.send({
+            type: 'session.start',
+            ...(topic ? { topic } : {}),
+            ...(isTestRun() ? { test: true } : {}),
+          })
         } else if (status === 'closed') {
           dispatch({ type: 'call.closed' })
           void this.close()
@@ -207,4 +211,9 @@ export class VoiceCall {
       this.client.send({ type: 'client.metrics', turn_id: turnId, end_to_audio_ms: ms })
     }
   }
+}
+
+/** `?test` in the page URL (end-to-end tests): the call never changes the profile. */
+function isTestRun(): boolean {
+  return new URLSearchParams(window.location.search).has('test')
 }

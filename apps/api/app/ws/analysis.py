@@ -80,6 +80,8 @@ class AnswerAnalysis:
         self._session_id = session_id
         self._user_id = user_id
         self._send = send
+        # False for benchmark and test sessions: their answers leave the scores alone.
+        self.update_profile = True
         llm = container.analyzer_llm
         self._analyzer = Analyzer(llm) if llm is not None else None
         self._last: asyncio.Task[None] | None = None
@@ -192,6 +194,7 @@ class AnswerAnalysis:
             well_used=well_used,
             fluency=record,
             alpha=self._c.settings.skill_alpha,
+            update_profile=self.update_profile,
         )
         self.answers += 1
         log.info(

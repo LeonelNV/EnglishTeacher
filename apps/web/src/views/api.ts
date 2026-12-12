@@ -51,6 +51,8 @@ export interface SessionMetrics {
   session_id: string
   started_at: string
   topic: string | null
+  /** A benchmark or test run: shown, but not part of the profile. */
+  test: boolean
   turns: number
   end_to_first_audio_p50: number | null
   client_end_to_audio_p50: number | null

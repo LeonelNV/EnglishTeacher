@@ -1,0 +1,261 @@
+/*
+ * Visual identity "Lavanda" (phase 5c). Colors come from Aria's art: the lilac sweater,
+ * the coral and yellow sparkles and the blush. Components use semantic utilities
+ * (bg-surface, text-ink, text-muted, font-display, rounded-card, shadow-card, ...).
+ * Every text/background pair used is at least 4.5:1 (WCAG AA).
+ */
+
+@theme {
+  --color-canvas: #f8f4fc;
+  --color-surface: #ffffff;
+  --color-surface-soft: #f4effb;
+  --color-ink: #2a2238;
+  --color-muted: #6b6380;
+  --color-line: #e7def3;
+  --color-primary: #6b4fbb;
+  --color-on-primary: #ffffff;
+  --color-primary-soft: #ede6f8;
+  --color-accent: #f5a38a;
+  --color-on-accent: #2a2238;
+  --color-danger: #c2452f;
+  --color-on-danger: #ffffff;
+  --color-note: #fff6ec;
+  --color-note-line: #f9d9c4;
+  --color-wrong: #b4233f;
+  --color-fixed: #1f6b4a;
+  --color-good-soft: #e3f4ea;
+  /* Call states: the ring around Aria and the status chip. */
+  --color-listening: #b9a5e3;
+  --color-user: #f5a38a;
+  --color-thinking: #f7cf6b;
+  --color-speaking: #6b4fbb;
+  --font-display: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --radius-card: 1.75rem;
+  --shadow-card: 0 12px 32px -16px rgb(107 79 187 / 0.35), 0 1px 2px rgb(42 34 56 / 0.04);
+}
+
+@layer base {
+  body {
+    min-height: 100dvh;
+    background: radial-gradient(120% 60% at 50% 0%, #efe6fa 0%, #f8f4fc 55%, #fdf9f6 100%);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+@layer components {
+  .heading {
+    font-family: var(--font-display);
+    font-weight: 700;
+    color: var(--color-ink);
+    letter-spacing: -0.01em;
+  }
+
+  .card {
+    background: var(--color-surface);
+    border: 1px solid #efe8f8;
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 9999px;
+    padding: 0.7rem 1.25rem;
+    font-weight: 650;
+    transition:
+      background-color 200ms ease,
+      filter 200ms ease,
+      transform 120ms ease,
+      box-shadow 200ms ease;
+  }
+
+  .btn:hover:not(:disabled) {
+    filter: brightness(0.95);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: translateY(1px) scale(0.98);
+  }
+
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .btn:focus-visible,
+  .link:focus-visible {
+    outline: 3px solid var(--color-speaking);
+    outline-offset: 2px;
+  }
+
+  .btn-primary {
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+  }
+
+  .btn-accent {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    box-shadow: 0 10px 24px -12px rgb(245 163 138 / 0.9);
+  }
+
+  .btn-danger {
+    background: var(--color-danger);
+    color: var(--color-on-danger);
+  }
+
+  .btn-quiet {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    border: 1px solid var(--color-line);
+  }
+
+  .field {
+    width: 100%;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 9999px;
+    padding: 0.75rem 1.1rem;
+    color: var(--color-ink);
+    transition:
+      box-shadow 200ms ease,
+      border-color 200ms ease;
+  }
+
+  .field::placeholder {
+    color: color-mix(in srgb, var(--color-muted) 80%, white);
+  }
+
+  .field:focus {
+    outline: none;
+    border-color: var(--color-listening);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-speaking) 25%, transparent);
+  }
+
+  .field:disabled {
+    opacity: 0.6;
+  }
+
+  /* Call state, set with data-state on the stage and the chip. */
+  [data-state] {
+    --ring: var(--color-listening);
+  }
+
+  [data-state='user_speaking'] {
+    --ring: var(--color-user);
+  }
+
+  [data-state='thinking'] {
+    --ring: var(--color-thinking);
+  }
+
+  [data-state='speaking'] {
+    --ring: var(--color-speaking);
+  }
+
+  /* The halo around Aria: its color glides between states and it breathes while
+     someone talks or she thinks. */
+  .stage {
+    border-radius: 9999px;
+    background: radial-gradient(
+      circle,
+      #ffffff 55%,
+      color-mix(in srgb, var(--ring) 30%, #ffffff) 100%
+    );
+    box-shadow:
+      0 0 0 10px color-mix(in srgb, var(--ring) 28%, transparent),
+      0 0 60px 10px color-mix(in srgb, var(--ring) 35%, transparent);
+    transition:
+      box-shadow 400ms ease,
+      background 400ms ease;
+  }
+
+  .stage[data-state='speaking'],
+  .stage[data-state='user_speaking'] {
+    animation: stage-breathe 1.6s ease-in-out infinite;
+  }
+
+  .stage[data-state='thinking'] {
+    animation: stage-breathe 2.4s ease-in-out infinite;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: 9999px;
+    padding: 0.35rem 0.9rem;
+    font-size: 0.875rem;
+    font-weight: 650;
+    background: var(--color-surface);
+    color: var(--color-ink);
+    border: 1px solid #efe8f8;
+    box-shadow: 0 4px 12px -8px rgb(107 79 187 / 0.4);
+  }
+
+  .chip-dot {
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 9999px;
+    background: var(--ring, var(--color-listening));
+    transition: background-color 300ms ease;
+  }
+
+  .bubble-aria {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    border: 1px solid #efe8f8;
+    border-radius: 1.25rem 1.25rem 1.25rem 0.35rem;
+  }
+
+  .bubble-user {
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    border-radius: 1.25rem 1.25rem 0.35rem 1.25rem;
+  }
+
+  /* Tables scroll sideways on small screens instead of breaking dates and numbers. */
+  .data-table :where(th, td) {
+    white-space: nowrap;
+  }
+
+  .data-table .wrap {
+    white-space: normal;
+    min-width: 9rem;
+  }
+
+  /* New messages and panels fade in instead of popping. */
+  .appear {
+    animation: appear 280ms ease-out both;
+  }
+}
+
+@keyframes stage-breathe {
+  0%,
+  100% {
+    scale: 1;
+  }
+  50% {
+    scale: 1.025;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage,
+  .appear {
+    animation: none !important;
+  }
+}

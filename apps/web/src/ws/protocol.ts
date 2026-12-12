@@ -6,7 +6,7 @@
 import { isEmotion, type Emotion } from '../avatar/emotions'
 
 export type ClientMessage =
-  | { type: 'session.start'; topic?: string }
+  | { type: 'session.start'; topic?: string; test?: boolean }
   /** Typed text in place of speech. */
   | { type: 'user.text'; text: string }
   /**

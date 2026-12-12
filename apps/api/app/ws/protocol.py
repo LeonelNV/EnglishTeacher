@@ -10,6 +10,8 @@ MAX_USER_TEXT = 1000
 class SessionStart(BaseModel):
     type: Literal["session.start"]
     topic: Annotated[str | None, Field(max_length=200)] = None
+    # A benchmark or test run: it must not change the learner's profile.
+    test: bool = False
 
 
 class UserText(BaseModel):
