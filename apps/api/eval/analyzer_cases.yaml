@@ -142,7 +142,9 @@
   errors:
   - original: I use the right hand
     correction: I use my right hand
-    skill: articles
+    skill:
+    - articles
+    - possessives
   - original: It depends of what
     correction: It depends on what
     skill: prepositions

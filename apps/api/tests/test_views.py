@@ -1,0 +1,228 @@
+"""Profile and metrics views: pure functions and the /api/profile and /api/metrics routes."""
+
+from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import Session as DBSession
+
+from app.main import create_app
+from app.models import ErrorRecord, FluencyRecord, LLMCall, Session, TurnMetrics
+from app.services.container import Container, build_container
+from app.services.metrics import latency_stats, llm_usage, percentile
+from app.services.profile import RECENT_ERRORS
+from tests.fakes import FakeProvider, make_settings
+
+
+def test_percentile_interpolates_between_values() -> None:
+    assert percentile([], 50) is None
+    assert percentile([7.0], 95) == 7.0
+    assert percentile([4.0, 1.0, 3.0, 2.0], 50) == 2.5
+    assert percentile([1.0, 2.0, 3.0, 4.0, 5.0], 0) == 1.0
+    assert percentile([1.0, 2.0, 3.0, 4.0, 5.0], 100) == 5.0
+    assert percentile([0.0, 10.0], 95) == pytest.approx(9.5)
+    with pytest.raises(ValueError):
+        percentile([1.0], 101)
+
+
+def test_latency_stats_skip_stages_a_turn_did_not_measure() -> None:
+    rows = [
+        TurnMetrics(turn_id=1, stt_ms=100, end_to_first_audio_ms=1000),
+        TurnMetrics(turn_id=2, stt_ms=300, end_to_first_audio_ms=2000),
+        TurnMetrics(turn_id=3, end_to_first_audio_ms=3000),  # typed turn: no STT
+    ]
+    stats = {s["name"]: s for s in latency_stats(rows)}
+    assert stats["stt_ms"] == {"name": "stt_ms", "n": 2, "p50": 200.0, "p95": 290.0}
+    assert stats["end_to_first_audio_ms"]["p50"] == 2000.0
+    assert stats["client_end_to_audio_ms"] == {
+        "name": "client_end_to_audio_ms",
+        "n": 0,
+        "p50": None,
+        "p95": None,
+    }
+
+
+def call(
+    purpose: str,
+    total_ms: float,
+    status: str = "ok",
+    cost: float = 0.001,
+    session_id: str | None = None,
+) -> LLMCall:
+    return LLMCall(
+        session_id=session_id,
+        purpose=purpose,
+        provider="fake",
+        model="m",
+        total_ms=total_ms,
+        first_token_ms=total_ms / 2 if purpose == "tutor" else None,
+        cost_usd=cost,
+        status=status,
+    )
+
+
+def test_llm_usage_groups_by_purpose_and_times_only_successful_calls() -> None:
+    usage = llm_usage(
+        [
+            call("tutor", 800),
+            call("tutor", 1200),
+            call("tutor", 30_000, status="error", cost=0.0),
+            call("analyzer", 1000),
+        ]
+    )
+    assert [u["purpose"] for u in usage] == ["tutor", "analyzer"]  # most calls first
+    tutor = usage[0]
+    assert tutor["calls"] == 3 and tutor["errors"] == 1
+    assert tutor["p50_total_ms"] == 1000.0  # the failed 30 s call is left out
+    assert tutor["p50_first_token_ms"] == 500.0
+    assert tutor["cost_usd"] == 0.002
+    assert usage[1]["p50_first_token_ms"] is None
+
+
+# --- routes -------------------------------------------------------------------
+
+
+@pytest.fixture
+def container(tmp_path: Path) -> Container:
+    provider = FakeProvider()
+    return build_container(make_settings(tmp_path), provider_factory=lambda *a, **k: provider)
+
+
+@pytest.fixture
+def client(container: Container) -> Iterator[TestClient]:
+    with TestClient(create_app(container)) as c:
+        yield c
+
+
+def error(session_id: str, turn_id: int, skill: str, original: str) -> ErrorRecord:
+    return ErrorRecord(
+        session_id=session_id,
+        turn_id=turn_id,
+        area="grammar",
+        skill=skill,
+        original=original,
+        correction=original + "!",
+        explanation_es="Explicación.",
+        severity=2,
+    )
+
+
+def answer(
+    container: Container,
+    session_id: str,
+    idx: int,
+    errors: Sequence[tuple[str, str]] = (),
+    well_used: Sequence[tuple[str, str]] = (),
+) -> int:
+    """Stores one learner answer with its analysis: `errors` as (skill, original),
+    `well_used` as (skill, area). Returns the turn id."""
+    store = container.store
+    turn_id = store.add_turn(session_id, idx, "user", "text")
+    fluency = FluencyRecord(
+        turn_id=turn_id,
+        session_id=session_id,
+        words=20,
+        speaking_ms=10_000,
+        fillers=1,
+        long_pauses=1,
+        avg_pause_ms=800,
+    )
+    store.save_analysis(
+        user_id="local",
+        session_id=session_id,
+        turn_id=turn_id,
+        errors=[error(session_id, turn_id, skill, original) for skill, original in errors],
+        well_used=well_used,
+        fluency=fluency,
+        alpha=0.15,
+    )
+    return turn_id
+
+
+def test_profile_is_empty_before_any_analysis(client: TestClient) -> None:
+    body = client.get("/api/profile").json()
+    assert body == {
+        "skills": [],
+        "weak": [],
+        "strong": [],
+        "min_observations": 3,
+        "fluency": [],
+        "answers_analyzed": 0,
+    }
+
+
+def test_profile_shows_scores_trends_recent_errors_and_fluency(
+    client: TestClient, container: Container
+) -> None:
+    store = container.store
+    store.create_session("s1", topic=None)
+    for i in range(4):
+        answer(container, "s1", i, errors=[("word_order", f"phrase {i % 2}")])
+    answer(container, "s1", 4, well_used=[("word_choice", "vocabulary")])
+    for i in range(3):
+        answer(container, "s1", 5 + i, well_used=[("past_simple", "grammar")])
+
+    body = client.get("/api/profile").json()
+    skills = {s["skill"]: s for s in body["skills"]}
+    order = [s["skill"] for s in body["skills"]]
+    assert order == ["word_order", "past_simple", "word_choice"]  # by area, weakest first
+    word_order = skills["word_order"]
+    assert word_order["n_observations"] == 4
+    assert len(word_order["trend"]) == 4
+    assert word_order["trend"] == sorted(word_order["trend"], reverse=True)  # going down
+    assert word_order["score"] == word_order["trend"][-1]
+    # Newest first, each phrase once.
+    assert [e["original"] for e in word_order["recent_errors"]] == ["phrase 1", "phrase 0"]
+    assert len(word_order["recent_errors"]) <= RECENT_ERRORS
+    assert body["weak"] == ["word_order"]  # 3+ observations and below 0.5
+    assert body["strong"] == ["past_simple"]  # word_choice has only 1 observation
+    assert body["answers_analyzed"] == 8
+    assert body["fluency"] == [
+        {
+            "session_id": "s1",
+            "started_at": body["fluency"][0]["started_at"],
+            "answers": 8,
+            "words": 160,
+            "wpm": 120.0,
+            "fillers_per_100_words": 5.0,
+            "long_pauses": 8,
+        }
+    ]
+
+
+def test_metrics_cover_the_last_n_calls(client: TestClient, container: Container) -> None:
+    store = container.store
+    start = datetime(2026, 12, 1, tzinfo=UTC)
+    with DBSession(store._engine) as db:
+        for i in range(3):
+            db.add(Session(id=f"s{i}", started_at=start + timedelta(days=i), topic=f"t{i}"))
+        db.add(Session(id="unmeasured", started_at=start + timedelta(days=9)))
+        db.commit()
+    for i in range(3):
+        for idx, ms in enumerate((1000.0 * (i + 1), 2000.0 * (i + 1))):
+            turn_id = store.add_turn(f"s{i}", idx, "assistant", "hi")
+            store.add_turn_metrics(TurnMetrics(turn_id=turn_id, end_to_first_audio_ms=ms))
+        store.add_llm_call(call("tutor", 500, session_id=f"s{i}"))
+
+    body = client.get("/api/metrics", params={"sessions": 2}).json()
+    assert body["sessions"] == 2 and body["turns"] == 4
+    assert [s["session_id"] for s in body["per_session"]] == ["s2", "s1"]  # newest first
+    assert body["per_session"][0] == {
+        "session_id": "s2",
+        "started_at": body["per_session"][0]["started_at"],
+        "topic": "t2",
+        "turns": 2,
+        "end_to_first_audio_p50": 4500.0,
+        "client_end_to_audio_p50": None,
+        "cost_usd": 0.001,
+    }
+    e2e = next(s for s in body["latency"] if s["name"] == "end_to_first_audio_ms")
+    assert e2e["n"] == 4 and e2e["p50"] == 3500.0  # 2000, 3000, 4000, 6000
+    assert body["llm"][0]["calls"] == 2
+    assert set(body["budget"]) == {"spent_usd", "limit_usd"}
+
+    everything = client.get("/api/metrics", params={"sessions": 0}).json()
+    assert everything["sessions"] == 3  # the call without measured turns is left out
+    assert client.get("/api/metrics", params={"sessions": -1}).status_code == 422

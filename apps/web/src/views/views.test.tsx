@@ -1,0 +1,92 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+
+import { parseMetrics, parseProfile } from './api'
+import { Meter, Sparkline } from './charts'
+import { METRICS, PROFILE } from './fixtures'
+import { formatMs, formatScore, formatUsd } from './format'
+import { MetricsView } from './MetricsPage'
+import { NavLinks } from './NavLinks'
+import { ProfileView } from './ProfilePage'
+
+describe('parsing', () => {
+  it('accepts the server views and rejects other shapes', () => {
+    expect(parseProfile(PROFILE)).toBe(PROFILE)
+    expect(parseMetrics(METRICS)).toBe(METRICS)
+    expect(parseProfile({ skills: [] })).toBeNull()
+    expect(parseMetrics({ ...METRICS, budget: null })).toBeNull()
+    expect(parseProfile('nope')).toBeNull()
+  })
+})
+
+describe('formats', () => {
+  it('rounds milliseconds, dollars and scores', () => {
+    expect(formatMs(1679.2)).toBe('1,679 ms')
+    expect(formatMs(null)).toBe('—')
+    expect(formatUsd(0.009558)).toBe('$0.0096')
+    expect(formatUsd(5)).toBe('$5.00')
+    expect(formatScore(0.422)).toBe('42')
+  })
+})
+
+describe('charts', () => {
+  it('draws the meter as a value out of 100', () => {
+    const html = renderToStaticMarkup(<Meter value={0.422} label="Word order score" />)
+    expect(html).toContain('role="meter"')
+    expect(html).toContain('aria-valuenow="42"')
+    expect(html).toContain('width:42.2%')
+  })
+
+  it('describes the trend and gives each point a tooltip', () => {
+    const html = renderToStaticMarkup(<Sparkline values={[0.5, 0.45, 0.42]} label="Trend" />)
+    expect(html).toContain('aria-label="Trend: from 50 to 42 over 3 answers"')
+    expect(html).toContain('<title>Answer 3: 42</title>')
+    expect(renderToStaticMarkup(<Sparkline values={[0.5]} label="Trend" />)).not.toContain('<svg')
+  })
+})
+
+describe('NavLinks', () => {
+  it('marks the current page', () => {
+    const html = renderToStaticMarkup(<NavLinks current="profile" />)
+    expect(html).toContain('<a href="/profile" aria-current="page"')
+    expect(html).toContain('<a href="/metrics"')
+  })
+})
+
+describe('ProfileView', () => {
+  it('groups skills by area and tags what Aria practices', () => {
+    const html = renderToStaticMarkup(<ProfileView profile={PROFILE} />)
+    expect(html).toContain('<span class="font-medium">Practicing:</span> Word order')
+    expect(html).toContain('<span class="font-medium">Already strong:</span> Simple past')
+    expect(html.indexOf('Grammar</h2>')).toBeLessThan(html.indexOf('Vocabulary</h2>'))
+    expect(html).toMatch(/Word order<span class="[^"]*">Practice<\/span>/)
+    expect(html).toContain('a meeting very long</del>')
+    expect(html).toContain('lang="es"')
+    expect(html).toContain('Fluency per call')
+  })
+
+  it('explains why nothing is shown yet', () => {
+    const empty = renderToStaticMarkup(<ProfileView profile={{ ...PROFILE, skills: [] }} />)
+    expect(empty).toContain('No analyzed answers yet')
+    const early = renderToStaticMarkup(
+      <ProfileView profile={{ ...PROFILE, weak: [], strong: [] }} />,
+    )
+    expect(early).toContain('come up 3 times')
+  })
+})
+
+describe('MetricsView', () => {
+  it('shows percentiles per stage, per call and per LLM purpose', () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />)
+    expect(html).toContain('You stop → Aria speaks (server)')
+    expect(html).toContain('1,679 ms')
+    expect(html).toContain('books')
+    expect(html).toContain('Tutor (Aria)')
+    expect(html).toContain('$0.8800 of $5.00')
+  })
+
+  it('has an empty state', () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={{ ...METRICS, sessions: 0 }} />)
+    expect(html).toContain('No measured calls yet')
+  })
+})

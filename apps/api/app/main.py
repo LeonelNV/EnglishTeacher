@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from app.config import Settings, get_settings
 from app.logging_config import configure_logging
+from app.routes import router as api_router
 from app.services.container import Container, build_container
 from app.ws.session import router as ws_router
 
@@ -62,6 +63,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         _in_background(_warm_up_llms(app.state.container))
         return {"local_llm": app.state.container.tutor_llm.provider.is_local}
 
+    app.include_router(api_router)
     app.include_router(ws_router)
     return app
 
