@@ -225,6 +225,13 @@
     white-space: nowrap;
   }
 
+  /* Long headers ("Fillers per 100 words") wrap, so the table fits a laptop screen. */
+  .data-table th {
+    white-space: normal;
+    text-wrap: balance;
+    min-width: 6rem;
+  }
+
   .data-table .wrap {
     white-space: normal;
     min-width: 9rem;
