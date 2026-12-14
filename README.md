@@ -163,6 +163,36 @@ From Docker, use `http://host.docker.internal:11434/v1`. More details (reasoning
 
 Benchmarks and browser sessions opened with `?test` (for example `http://localhost:8080/?test`) are saved and analyzed, but they never change your profile; the metrics page tags them *Test*. To mark older calls as tests and rebuild the profile from the real ones, use `scripts/profile_cleanup.py` (`list`, `mark-test`, `mark-real`, `rebuild`; it backs up the database first).
 
+### Using it from your phone
+
+The backend keeps running on your PC; your phone opens it as a web app. Safari only lets a page use the microphone over **HTTPS**, so `http://<your-pc-ip>:8080` loads but can't start a call. [Tailscale](https://tailscale.com) solves that: it gives your PC a valid certificate for a private `*.ts.net` name that only your own devices can reach, at home, on any other Wi-Fi or on mobile data. Nothing is published on the internet: the app has no login, so don't use Tailscale Funnel or a public tunnel for it.
+
+**Once:**
+
+1. Install Tailscale on the PC ([Windows](https://tailscale.com/download/windows)) and on the phone (App Store or Google Play), and sign in to the **same account** on both.
+2. In the [admin console, DNS page](https://login.tailscale.com/admin/dns), turn on **MagicDNS** and **HTTPS Certificates**.
+
+**Each time** (the `serve` setting survives reboots until you turn it off):
+
+1. Start the stack (`docker compose ... up -d`, as above).
+2. On the PC, in PowerShell from the repo folder:
+
+   ```powershell
+   .\scripts\serve-remote.ps1 up       # prints https://<pc-name>.<tailnet>.ts.net/
+   .\scripts\serve-remote.ps1 status   # URL and whether the app answers
+   .\scripts\serve-remote.ps1 down     # stop publishing
+   ```
+
+   If PowerShell refuses to run scripts, use `powershell -ExecutionPolicy Bypass -File .\scripts\serve-remote.ps1 up`.
+3. On the phone, with Tailscale connected, open that URL. On an **iPhone**, tap *Share → Add to Home Screen*: Aria opens full screen, like an app.
+
+Good to know:
+
+- The PC must be on, with Docker running and Tailscale connected. If the phone's network blocks Tailscale's direct connection, traffic goes through Tailscale's relays: it still works, with more delay.
+- Use headphones: on the phone's speaker the microphone can hear Aria and cut her off.
+- The installed app keeps its screens offline, but a call always needs the PC.
+- **Without Tailscale** (local network only): serve nginx over HTTPS with a certificate from [mkcert](https://github.com/FiloSottile/mkcert) and install and trust mkcert's root CA on the phone (*Settings → General → About → Certificate Trust Settings* on iOS). It works at home only and takes more steps, so it isn't scripted here.
+
 ## Project structure
 
 ```
@@ -182,6 +212,7 @@ apps/
     src/views/       /profile and /metrics (SVG charts, no chart library)
     src/design/      design tokens and shared components
 docs/                architecture, phase log and README media
+scripts/             serve-remote.ps1 (HTTPS on your tailnet, for the phone)
 docker-compose.yml   docker-compose.gpu.yml (GPU for Whisper and Kokoro)
 ```
 
@@ -211,6 +242,14 @@ Built in phases following the [v1 plan](PLAN_V1.md) (in Spanish), one reviewed p
 - [x] **4. Analysis and profile:** background analyzer, fluency, skill scores and call summary.
 - [x] **5. Polish:** analyzer evaluation and provider comparison, profile and metrics pages, visual identity, final README and a fresh-clone check.
 
+The [v2 plan](PLAN_V2.md) (in Spanish) adds call modes and the phone app:
+
+- [ ] **1. Remote access and installable app:** Tailscale HTTPS, web app manifest, icons, service worker for the app shell.
+- [ ] **2. Mobile and iOS:** mobile-first layout, audio unlock, screen wake lock, background handling, reconnection, latency by origin.
+- [ ] **3. Call modes and roleplay:** mode selector, prompts per mode, 8 scenarios with goals.
+- [ ] **4. Lessons:** built from your own mistakes, spoken drills, spaced review.
+- [ ] **5. Polish and release.**
+
 ## License
 
-The code is released under the [MIT License](LICENSE). The artwork of Aria (`apps/web/public/avatar/`) is not covered by it: all rights reserved.
+The code is released under the [MIT License](LICENSE). The artwork of Aria (`apps/web/public/avatar/`, and the app icons made from it in `apps/web/public/icons/`) is not covered by it: all rights reserved.

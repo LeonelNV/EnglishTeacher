@@ -95,7 +95,7 @@ export function CallPage() {
   const feedback = feedbackByTurn(state)
 
   return (
-    <main className="mx-auto flex h-dvh max-w-3xl flex-col px-4 py-5 sm:px-6">
+    <main className="mx-auto flex h-safe-screen max-w-3xl flex-col px-4 py-5 sm:px-6">
       <header className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h1 className="heading flex items-center gap-2 text-3xl">
