@@ -21,3 +21,17 @@
     animation: none;
   }
 }
+
+/*
+ * iPhone notch and home bar (viewport-fit=cover in index.html): keep the content out
+ * of them. Zero on screens without safe areas.
+ */
+#root {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+/* Full height minus the safe areas above (the call page fills the screen). */
+@utility h-safe-screen {
+  height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}

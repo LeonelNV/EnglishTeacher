@@ -300,3 +300,21 @@ Los ids se pueden abreviar a cualquier prefijo único. Antes de escribir, el scr
 | Docker, solo CPU, misma configuración ligera | Funciona | 4528 ms |
 
 Lo que se corrigió en el README a partir de la prueba: la sección *Without a GPU* con la configuración ligera, los tiempos reales de build y del primer arranque, el aviso de npm, y la advertencia de usar siempre `docker-compose.gpu.yml` cuando `.env` pide CUDA.
+
+# v2
+
+## Fase 1 (acceso remoto y PWA básica)
+
+**Tailscale.** `scripts/serve-remote.ps1 up` publica el nginx del stack (puerto 8080) en `https://<pc>.<tailnet>.ts.net/` con `tailscale serve --bg --https=443`. Antes revisa que Tailscale esté conectado y que el tailnet tenga activados MagicDNS y los certificados HTTPS. Nunca usa Funnel.
+
+**Prueba de la cadena** (2026-12-13, desde la PC, por la URL de Tailscale):
+
+- HTTPS con certificado válido; `index.html`, `sw.js`, `registerSW.js` y el manifest salen con `Cache-Control: no-cache`; el manifest con `application/manifest+json`.
+- `wss://` pasa bien por `tailscale serve` → nginx → API: `ws_conversation` (10 turnos de texto, con el audio de Aria) dio 518 ms de p50 hasta la primera oración, igual que en local.
+- Edge emulando un iPhone (390 × 844, táctil, user agent de Safari iOS) con micrófono falso y `?test`: el service worker controla la página tras recargar, el precache tiene 28 archivos (3.1 MB: HTML, JS, CSS, fuentes, avatar e íconos) y ninguno de `/api`, `/ws` ni `/vad`. Una llamada de voz completa (4 respuestas, resumen al colgar) sin errores en consola y sin que nada de `/api` ni `/ws` termine en la caché.
+
+**Service worker.** `vite-plugin-pwa` (Workbox, `generateSW`). La actualización nunca recarga la página por su cuenta, para no cortar una llamada: la versión nueva entra en la siguiente visita. Los archivos del VAD (`/vad/`, 17 MB) no se precachean; nginx los sirve con 7 días de caché.
+
+**Íconos.** `apps/web/scripts/make_icons.py` recorta cabeza y hombros de `idle.png` sobre un degradado lila opaco (iOS pinta de negro la transparencia): 180 px (`apple-touch-icon`), 192, 512 y una versión *maskable* de 512 con el retrato al 80 % para Android.
+
+**Pendiente de la prueba en el iPhone real:** instalar en la pantalla de inicio y una llamada de plática libre en casa (wifi) y con datos móviles.
