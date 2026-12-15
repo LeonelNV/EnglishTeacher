@@ -7,6 +7,7 @@ import pytest
 from app.providers.llm import ChatMessage
 from app.services.tutor import (
     CALL_CONTINUES,
+    CALL_RESUMED,
     CALL_STARTED,
     EMPTY_REPLY_NUDGE,
     FALLBACK_REPLY,
@@ -188,3 +189,66 @@ async def test_first_token_timeout_does_not_cut_a_streaming_reply() -> None:
     # The whole reply takes longer than the timeout, but the first token is quick.
     assert await collect(tutor, None) == ["Hi there!", "How are you?"]
     assert len(provider.calls) == 1
+
+
+async def test_restore_rebuilds_history_with_neutral_tags_and_keeps_summary() -> None:
+    provider = FakeProvider(default="[happy] Welcome back!")
+    stored: list[tuple[str, int]] = []
+
+    async def on_summary(summary: str, upto: int) -> None:
+        stored.append((summary, upto))
+
+    llm, _ = make_client(provider)
+    bg, _ = make_client(FakeProvider(default="SUMMARY"), purpose="history_summary")
+    tutor = Tutor(llm=llm, summarizer=bg, persona=PERSONA, history_turns=4, on_summary=on_summary)
+    turns = [
+        ("assistant", "Hi! How are you?"),
+        ("user", "Fine"),
+        ("assistant", ""),  # cut before the learner heard it, already summarized
+        ("user", "I went to Monterrey"),
+        ("assistant", "Oh nice!"),
+        ("assistant", ""),  # cut, not summarized: gone from the live history too
+    ]
+    tutor.restore(turns, "They talked about trips.", 3)
+    assert [(e.role, e.content) for e in tutor.history] == [
+        ("assistant", "[neutral] Hi! How are you?"),
+        ("user", "Fine"),
+        ("assistant", ""),
+        ("user", "I went to Monterrey"),
+        ("assistant", "[neutral] Oh nice!"),
+    ]
+    assert tutor.summary == "They talked about trips."
+
+    assert await collect_with_note(tutor, CALL_RESUMED) == ["Welcome back!"]
+    sent = provider.calls[0]
+    assert "They talked about trips." in sent[0]["content"]
+    assert sent[-1] == {"role": "user", "content": CALL_RESUMED}
+    # The note is for this reply only.
+    assert all(e.content != CALL_RESUMED for e in tutor.history)
+    assert tutor.history[-1].content == "[happy] Welcome back!"
+
+
+async def test_restore_without_summary_starts_summarizing_from_zero() -> None:
+    tutor = make_tutor(FakeProvider())
+    tutor.restore([("user", "Hello"), ("assistant", "Hi!")], None, 5)
+    assert tutor.summary == "" and len(tutor.history) == 2
+    assert tutor.build_messages()[1]["content"] == "Hello"
+
+
+async def test_summary_updates_are_reported() -> None:
+    stored: list[tuple[str, int]] = []
+
+    async def on_summary(summary: str, upto: int) -> None:
+        stored.append((summary, upto))
+
+    llm, _ = make_client(FakeProvider(default="[happy] Ok."))
+    bg, _ = make_client(FakeProvider(default="SUMMARY"), purpose="history_summary")
+    tutor = Tutor(llm=llm, summarizer=bg, persona=PERSONA, history_turns=2, on_summary=on_summary)
+    for i in range(SUMMARY_BATCH + 1):
+        await collect(tutor, f"message {i}")
+    await tutor.wait_for_summary()
+    assert stored and stored[-1][0] == "SUMMARY" and stored[-1][1] == tutor._summarized_upto
+
+
+async def collect_with_note(tutor: Tutor, note: str) -> list[str]:
+    return [s.text async for s in tutor.respond(None, note=note)]

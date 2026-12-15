@@ -81,7 +81,7 @@ Tuning the analyzer prompt raised recall from 68% to 77% (vocabulary from 40% to
 
 You need:
 - A **Gemini API key** ([Google AI Studio](https://aistudio.google.com/apikey)), or another LLM provider (see below).
-- **Chrome or Edge**, and **headphones**: with speakers, the microphone can hear Aria and cut her off.
+- **Chrome or Edge** on the computer, with **headphones**: from the computer's speakers, the microphone can hear Aria and cut her off. On a phone it works without them ([Using it from your phone](#using-it-from-your-phone)).
 - An **NVIDIA GPU with about 2.5 GB of free VRAM** for real-time voice. Without one it runs on the CPU, more slowly ([settings for that](#without-a-gpu)).
 
 1. Clone the repo and create your configuration:
@@ -189,8 +189,11 @@ The backend keeps running on your PC; your phone opens it as a web app. Safari o
 Good to know:
 
 - The PC must be on, with Docker running and Tailscale connected. If the phone's network blocks Tailscale's direct connection, traffic goes through Tailscale's relays: it still works, with more delay.
-- Use headphones: on the phone's speaker the microphone can hear Aria and cut her off.
+- Headphones are optional on an iPhone: its echo cancellation keeps Aria from hearing herself on the speaker.
+- Locking the screen or switching apps pauses the call; *Continue call* picks it up where it stopped. If the connection drops, the app reconnects by itself and Aria welcomes you back. A paused call can be continued for 30 minutes (`RESUME_WINDOW_S`).
+- The screen stays on during a call, and the speech model (about 6 MB) is downloaded once and kept on the phone.
 - The installed app keeps its screens offline, but a call always needs the PC.
+- The metrics page splits latency by where you called from (this PC, local network, Tailscale), with the network round trip of each call.
 - **Without Tailscale** (local network only): serve nginx over HTTPS with a certificate from [mkcert](https://github.com/FiloSottile/mkcert) and install and trust mkcert's root CA on the phone (*Settings → General → About → Certificate Trust Settings* on iOS). It works at home only and takes more steps, so it isn't scripted here.
 
 ## Project structure
@@ -244,8 +247,9 @@ Built in phases following the [v1 plan](PLAN_V1.md) (in Spanish), one reviewed p
 
 The [v2 plan](PLAN_V2.md) (in Spanish) adds call modes and the phone app:
 
-- [ ] **1. Remote access and installable app:** Tailscale HTTPS, web app manifest, icons, service worker for the app shell.
-- [ ] **2. Mobile and iOS:** mobile-first layout, audio unlock, screen wake lock, background handling, reconnection, latency by origin.
+- [x] **1. Remote access and installable app:** Tailscale HTTPS, web app manifest, icons, service worker for the app shell.
+- [x] **2a. Calls that survive the phone:** pause in the background and continue, automatic reconnection, screen wake lock, audio unlock, latency by origin, speech model cached and compressed.
+- [ ] **2b. Mobile-first layout:** call controls in thumb reach, transcript and corrections in a bottom sheet.
 - [ ] **3. Call modes and roleplay:** mode selector, prompts per mode, 8 scenarios with goals.
 - [ ] **4. Lessons:** built from your own mistakes, spoken drills, spaced review.
 - [ ] **5. Polish and release.**

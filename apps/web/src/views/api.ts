@@ -57,6 +57,21 @@ export interface SessionMetrics {
   end_to_first_audio_p50: number | null
   client_end_to_audio_p50: number | null
   cost_usd: number
+  /** Where the app was opened (null: calls before v2). */
+  origin?: string | null
+  /** Median network round trip of the call (ms). */
+  rtt_ms?: number | null
+}
+
+/** End-to-end latency of the calls made from one origin (PC, local network, Tailscale). */
+export interface OriginLatency {
+  origin: string
+  sessions: number
+  turns: number
+  client_p50: number | null
+  client_p95: number | null
+  server_p50: number | null
+  rtt_p50: number | null
 }
 
 export interface LlmUsage {
@@ -73,6 +88,8 @@ export interface MetricsData {
   turns: number
   latency: LatencyStat[]
   per_session: SessionMetrics[]
+  /** Missing from servers before v2. */
+  by_origin?: OriginLatency[]
   llm: LlmUsage[]
   budget: { spent_usd: number; limit_usd: number }
 }

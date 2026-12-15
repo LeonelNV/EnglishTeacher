@@ -92,6 +92,19 @@ describe('MetricsView', () => {
     expect(renderToStaticMarkup(<MetricsView metrics={tagged} />)).toContain('>Test</span>')
   })
 
+  it('compares latency by where the call was made from', () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />)
+    expect(html).toContain('By where you called from')
+    expect(html).toContain('Tailscale')
+    expect(html).toContain('1,951 ms')
+    expect(html).toContain('84 ms')
+    // A server before v2 sends no by_origin: the table is left out.
+    const old = { ...METRICS, by_origin: undefined }
+    expect(renderToStaticMarkup(<MetricsView metrics={old} />)).not.toContain(
+      'By where you called from',
+    )
+  })
+
   it('has an empty state', () => {
     const html = renderToStaticMarkup(<MetricsView metrics={{ ...METRICS, sessions: 0 }} />)
     expect(html).toContain('No measured calls yet')

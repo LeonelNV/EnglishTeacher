@@ -14,3 +14,16 @@ createRoot(root).render(
     <App />
   </StrictMode>,
 )
+
+// The VAD files of an older version (the service worker keeps them by content hash).
+if ('caches' in window) {
+  void caches
+    .keys()
+    .then((names) =>
+      Promise.all(
+        names
+          .filter((name) => name.startsWith('vad-') && name !== __VAD_CACHE__)
+          .map((name) => caches.delete(name)),
+      ),
+    )
+}

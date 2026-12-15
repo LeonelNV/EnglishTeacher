@@ -127,6 +127,8 @@ def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
         "tts_provider": "none",
         # The background analysis has its own tests (test_analysis.py).
         "analysis_enabled": False,
+        # Network pings would interleave with the messages tests wait for.
+        "ping_interval_s": 0,
         **overrides,
     }
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]

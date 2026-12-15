@@ -236,6 +236,8 @@ def test_profile_reaches_the_tutor_in_the_next_call(
             fluency=None,
             alpha=0.15,
         )
+    # Counted on the session, so a resumed call's summary includes earlier answers.
+    assert container.store.get_session(session_id).answers == 3  # type: ignore[union-attr]
     with client.websocket_connect("/ws/session") as ws:
         start(ws)
     system_prompt = provider.calls[-1][0]["content"]
@@ -256,3 +258,24 @@ def test_analysis_disabled_sends_no_summary(tmp_path: Path, provider: FakeProvid
         ws.send_json({"type": "session.end"})
         # The server closes the socket right away: no analysis.result, no summary.
         assert ws.receive()["type"] == "websocket.close"
+
+
+def test_a_resumed_call_keeps_analyzing_into_the_same_session(
+    client: TestClient, container: Container, provider: FakeProvider
+) -> None:
+    provider.json_replies = [json.dumps(ERRORS), json.dumps(ERRORS)]
+    with client.websocket_connect("/ws/session") as ws:
+        session_id, _ = start(ws)
+        ws.send_json({"type": "user.text", "text": "Today are playing"})
+        receive_until(ws, "analysis.result")
+        ws.send_json({"type": "session.pause"})
+    with client.websocket_connect(f"/ws/session?resume={session_id}") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "session.start"})
+        receive_until_turn_end(ws)
+        ws.send_json({"type": "user.text", "text": "Today are playing again"})
+        receive_until(ws, "analysis.result")
+        summary = hang_up(ws)
+    # Both answers, before and after the cut, belong to the call and its summary.
+    assert len(container.store.session_errors(session_id)) == 2
+    assert summary["stats"]["answers"] == 2

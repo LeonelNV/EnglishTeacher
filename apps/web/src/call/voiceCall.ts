@@ -1,6 +1,12 @@
 /**
  * One voice call: WebSocket session + microphone VAD + audio playback. The React page
  * renders `CallState`; this class does the imperative work and reports through `dispatch`.
+ *
+ * A call outlives its socket (PLAN_V2.md, section 4.3). If the connection drops, it
+ * reconnects by itself with `?resume=` and the server continues the same session. On a
+ * phone, putting the app in the background (or locking the screen) pauses the call
+ * cleanly; "Continue call" resumes it. Hanging up a paused call reconnects just long
+ * enough to get the summary.
  */
 
 import type { MicVAD } from '@ricky0123/vad-web'
@@ -8,9 +14,11 @@ import type { MicVAD } from '@ricky0123/vad-web'
 import { float32ToPcm16 } from '../audio/pcm'
 import { PauseDetector } from '../audio/pauseDetector'
 import { AudioPlayer } from '../audio/player'
-import { SessionClient } from '../ws/client'
-import type { ClientMessage, ServerMessage } from '../ws/protocol'
-import { activeTutorTurn, type CallAction, type CallState } from './callReducer'
+import { SessionClient, type ConnectionStatus } from '../ws/client'
+import { appOrigin, sessionUrl, type ClientMessage, type ServerMessage } from '../ws/protocol'
+import { activeTutorTurn, type CallAction, type CallState, type PauseReason } from './callReducer'
+import { reconnectDelay } from './reconnect'
+import { ScreenWakeLock } from './wakeLock'
 
 /**
  * After hang-up the server finishes pending analyses (SUMMARY_WAIT_S, 10 s by default),
@@ -18,12 +26,32 @@ import { activeTutorTurn, type CallAction, type CallState } from './callReducer'
  */
 export const SUMMARY_TIMEOUT_MS = 15_000
 
+/**
+ * Phones suspend a page in the background (no microphone, sockets dropped): there the
+ * call pauses when hidden. A desktop browser keeps a hidden tab's call going.
+ */
+function pausesWhenHidden(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+}
+
 export class VoiceCall {
   private readonly dispatch: (action: CallAction) => void
   private readonly getState: () => CallState
-  private readonly client: SessionClient
+  private readonly topic: string
   private readonly player: AudioPlayer
+  private readonly wakeLock = new ScreenWakeLock()
+  private client: SessionClient | null = null
+  /** Set by the first session.ready: from then on the call exists on the server. */
+  private sessionId: string | null = null
+  /** The current socket is ready: frames can be sent. */
+  private live = false
+  private paused = false
+  private reconnectAttempt = 0
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  /** Reconnecting only to hang up: no reply, session.end right away. */
+  private endOnOpen = false
   private vad: MicVAD | null = null
+  private micStarting = false
   private muted = false
   private closed = false
   private hungUp = false
@@ -38,33 +66,18 @@ export class VoiceCall {
   constructor(dispatch: (action: CallAction) => void, getState: () => CallState, topic: string) {
     this.dispatch = dispatch
     this.getState = getState
+    this.topic = topic
     this.player = new AudioPlayer()
+    this.player.unlock()
     this.player.onStart = (turnId, idx) => {
       this.onAudioStart(turnId, idx)
     }
     this.player.onIdle = () => {
       dispatch({ type: 'audio.idle' })
     }
-    this.client = new SessionClient({
-      onStatus: (status) => {
-        if (status === 'open') {
-          this.client.send({
-            type: 'session.start',
-            ...(topic ? { topic } : {}),
-            ...(isTestRun() ? { test: true } : {}),
-          })
-        } else if (status === 'closed') {
-          dispatch({ type: 'call.closed' })
-          void this.close()
-        }
-      },
-      onMessage: (msg) => {
-        this.onMessage(msg)
-      },
-      onAudio: (frame) => {
-        if (!this.hungUp) this.player.enqueue(frame)
-      },
-    })
+    document.addEventListener('visibilitychange', this.onVisibilityChange)
+    window.addEventListener('online', this.onOnline)
+    this.connect()
   }
 
   /** Loudness of Aria's voice right now (0-1), for the avatar. */
@@ -73,6 +86,7 @@ export class VoiceCall {
   }
 
   sendText(text: string): void {
+    if (!this.live || !this.client) return
     this.interruptPlayback()
     this.client.send({ type: 'user.text', text })
     this.dispatch({ type: 'user.sent' })
@@ -85,21 +99,41 @@ export class VoiceCall {
     else await this.vad.start()
   }
 
+  /** "Continue call" on a paused call. Call from the click: iOS needs the gesture. */
+  continueCall(): void {
+    if (!this.paused || this.closed || this.hungUp) return
+    this.paused = false
+    this.player.unlock()
+    this.reconnectAttempt = 1
+    this.dispatch({ type: 'call.reconnecting', attempt: 1 })
+    this.connect()
+  }
+
   /** Stops the mic and Aria's voice now; the connection stays open for the summary. */
   hangUp(): void {
-    if (!this.client.open) {
+    if (this.hungUp || this.closed) return
+    if (this.sessionId === null) {
+      // The call never started on the server: nothing to summarize.
+      this.dispatch({ type: 'call.closed' })
       void this.close()
       return
     }
-    if (this.hungUp) return
     this.hungUp = true
-    this.client.send({ type: 'session.end' })
     this.dispatch({ type: 'call.hanging_up' })
     this.player.stop()
-    void this.vad?.destroy()
-    this.vad = null
+    this.clearReconnect()
+    void this.stopMicrophone()
+    void this.wakeLock.release()
+    if (this.live && this.client) {
+      this.client.send({ type: 'session.end' })
+    } else {
+      // Paused or reconnecting: continue the call without a reply, only to end it.
+      this.paused = false
+      this.endOnOpen = true
+      this.connect()
+    }
     this.summaryTimer = setTimeout(() => {
-      this.client.close()
+      this.client?.close()
     }, SUMMARY_TIMEOUT_MS)
   }
 
@@ -107,20 +141,164 @@ export class VoiceCall {
     if (this.closed) return
     this.closed = true
     if (this.summaryTimer !== null) clearTimeout(this.summaryTimer)
-    this.client.close()
-    await this.vad?.destroy()
+    this.clearReconnect()
+    document.removeEventListener('visibilitychange', this.onVisibilityChange)
+    window.removeEventListener('online', this.onOnline)
+    this.live = false
+    this.client?.close()
+    this.client = null
+    await this.wakeLock.release()
+    await this.stopMicrophone()
     await this.player.close()
   }
 
-  private onMessage(msg: ServerMessage): void {
+  // --- connection -----------------------------------------------------------
+
+  private connect(): void {
+    this.live = false
+    const client: SessionClient = new SessionClient(
+      {
+        onStatus: (status) => {
+          // 'connecting' comes from inside the constructor, before `client` is set.
+          if (status !== 'connecting' && client === this.client) this.onStatus(client, status)
+        },
+        onMessage: (msg) => {
+          if (client === this.client) this.onMessage(client, msg)
+        },
+        onAudio: (frame) => {
+          if (client === this.client && this.live && !this.hungUp) this.player.enqueue(frame)
+        },
+      },
+      sessionUrl(window.location, this.sessionId ?? undefined),
+    )
+    this.client = client
+  }
+
+  private onStatus(client: SessionClient, status: ConnectionStatus): void {
+    if (status === 'open') {
+      const start: ClientMessage = {
+        type: 'session.start',
+        origin: appOrigin(window.location.hostname),
+        ...(this.topic && this.sessionId === null ? { topic: this.topic } : {}),
+        ...(isTestRun() ? { test: true } : {}),
+        ...(this.endOnOpen ? { reply: false } : {}),
+      }
+      client.send(start)
+      if (this.endOnOpen) client.send({ type: 'session.end' })
+      return
+    }
+    // closed
+    this.live = false
+    if (this.closed || this.paused) return
+    if (this.hungUp || this.sessionId === null) {
+      // After the summary (or a call that never got going): the call is over.
+      this.dispatch({ type: 'call.closed' })
+      void this.close()
+      return
+    }
+    this.reconnectLater()
+  }
+
+  /** The connection dropped mid-call: try again, then leave the call paused. */
+  private reconnectLater(): void {
+    this.client = null
+    if (document.visibilityState === 'hidden' && pausesWhenHidden()) {
+      this.enterPaused('background')
+      return
+    }
+    if (this.reconnectAttempt === 0) {
+      // The server can't be told what was heard; the transcript keeps the full reply.
+      this.player.stop()
+      this.speechEndAt = null
+    }
+    this.reconnectAttempt += 1
+    const delay = reconnectDelay(this.reconnectAttempt)
+    if (delay === null) {
+      this.enterPaused('network')
+      return
+    }
+    this.dispatch({ type: 'call.reconnecting', attempt: this.reconnectAttempt })
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      this.connect()
+    }, delay)
+  }
+
+  private readonly onOnline = (): void => {
+    // Back on the network: don't wait for the rest of the back-off.
+    if (this.reconnectTimer === null) return
+    this.clearReconnect()
+    this.connect()
+  }
+
+  private clearReconnect(): void {
+    if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
+  }
+
+  private readonly onVisibilityChange = (): void => {
+    if (document.visibilityState === 'visible') {
+      if (this.live) void this.wakeLock.reacquire()
+      return
+    }
+    if (pausesWhenHidden()) this.pauseForBackground()
+  }
+
+  /** The app went to the background: tell the server what was heard, then stop. */
+  private pauseForBackground(): void {
+    if (this.closed || this.hungUp || this.paused || this.sessionId === null) return
+    const interrupted = this.interruptPlayback()
+    if (this.live && this.client) {
+      this.client.send({
+        type: 'session.pause',
+        ...(interrupted ? { turn_id: interrupted.turnId, played_idx: interrupted.playedIdx } : {}),
+      })
+    }
+    this.enterPaused('background')
+  }
+
+  private enterPaused(reason: PauseReason): void {
+    this.paused = true
+    this.live = false
+    this.reconnectAttempt = 0
+    this.clearReconnect()
+    const client = this.client
+    this.client = null
+    client?.close()
+    this.player.stop()
+    this.speechEndAt = null
+    void this.stopMicrophone()
+    void this.wakeLock.release()
+    this.dispatch({ type: 'call.paused', reason })
+  }
+
+  private onMessage(client: SessionClient, msg: ServerMessage): void {
+    if (msg.type === 'ping') {
+      client.send({ type: 'pong', id: msg.id })
+      return
+    }
+    if (msg.type === 'error' && msg.code === 'resume_failed') {
+      this.dispatch({ type: 'call.resume_failed', message: msg.message })
+      void this.close()
+      return
+    }
     if (msg.type === 'session.ready') {
+      this.sessionId = msg.session_id
+      this.live = true
+      this.reconnectAttempt = 0
       this.player.sampleRate = msg.audio.output_sample_rate
-      if (msg.audio.input) void this.startMicrophone()
+      if (!this.hungUp) {
+        void this.wakeLock.acquire()
+        if (msg.audio.input && !this.vad && !this.micStarting) void this.startMicrophone()
+      }
     }
     this.dispatch({ type: 'server', msg })
   }
 
+  // --- microphone -----------------------------------------------------------
+
   private async startMicrophone(): Promise<void> {
+    this.micStarting = true
     try {
       // Loaded on demand: the VAD brings onnxruntime-web (~0.5 MB of JS).
       const { startVoiceInput, VAD_SETTINGS, NOD_PAUSE_MS } = await import('../audio/mic')
@@ -131,7 +309,7 @@ export class VoiceCall {
       )
       const vad = await startVoiceInput({
         onSpeechMaybe: () => {
-          this.player.duck()
+          if (this.live) this.player.duck()
         },
         onMisfire: () => {
           this.player.unduck()
@@ -146,7 +324,7 @@ export class VoiceCall {
           this.onFrame(probability)
         },
       })
-      if (this.closed || this.hungUp) {
+      if (this.closed || this.hungUp || this.paused) {
         await vad.destroy()
         return
       }
@@ -158,10 +336,21 @@ export class VoiceCall {
         type: 'error.shown',
         message: 'The microphone is not available. Check the permission, or type instead.',
       })
+    } finally {
+      this.micStarting = false
     }
   }
 
+  /** Turns the microphone off (paused call or hang-up): a new VAD starts on resume. */
+  private async stopMicrophone(): Promise<void> {
+    const vad = this.vad
+    this.vad = null
+    await vad?.destroy()
+  }
+
   private onSpeechStart(): void {
+    // Reconnecting: what the learner says now can't be sent. Their next turn will be.
+    if (!this.live || !this.client) return
     const interrupted = this.interruptPlayback()
     const msg: ClientMessage = interrupted
       ? {
@@ -181,6 +370,7 @@ export class VoiceCall {
   }
 
   private onSpeechEnd(audio: Float32Array): void {
+    if (!this.live || !this.client || !this.getState().userSpeaking) return
     this.client.sendBinary(float32ToPcm16(audio))
     this.client.send({ type: 'user.speech_end', client_ts: Date.now() })
     this.speechEndAt = performance.now()
@@ -205,7 +395,7 @@ export class VoiceCall {
     this.dispatch({ type: 'audio.started', turnId, idx })
     if (turnId === this.lastStartedTurn) return
     this.lastStartedTurn = turnId
-    if (this.speechEndAt !== null) {
+    if (this.speechEndAt !== null && this.live && this.client) {
       const ms = performance.now() - this.speechEndAt
       this.speechEndAt = null
       this.client.send({ type: 'client.metrics', turn_id: turnId, end_to_audio_ms: ms })

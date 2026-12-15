@@ -7,11 +7,21 @@ from pydantic import BaseModel, Field, TypeAdapter
 MAX_USER_TEXT = 1000
 
 
+Origin = Literal["pc", "lan", "tailnet", "other"]
+
+
 class SessionStart(BaseModel):
+    """Starts the call. When the socket was opened with `?resume=<session_id>`, the
+    call continues instead: `topic` and `test` come from the stored session."""
+
     type: Literal["session.start"]
     topic: Annotated[str | None, Field(max_length=200)] = None
     # A benchmark or test run: it must not change the learner's profile.
     test: bool = False
+    # Where the browser opened the app (latency by origin in the metrics).
+    origin: Origin | None = None
+    # False: don't have Aria speak first (a paused call continued only to hang up).
+    reply: bool = True
 
 
 class UserText(BaseModel):
@@ -48,8 +58,32 @@ class SessionEnd(BaseModel):
     type: Literal["session.end"]
 
 
+class SessionPause(BaseModel):
+    """The app went to the background (phone locked): the call stops for now and can be
+    continued with `?resume=`. Like barge-in, it says how much of the reply in progress
+    was heard, so the unheard part is dropped."""
+
+    type: Literal["session.pause"]
+    turn_id: Annotated[int | None, Field(ge=0)] = None
+    played_idx: Annotated[int | None, Field(ge=0)] = None
+
+
+class Pong(BaseModel):
+    """Answer to the server's `ping` (network round trip)."""
+
+    type: Literal["pong"]
+    id: Annotated[int, Field(ge=0)]
+
+
 ClientMessage = Annotated[
-    SessionStart | UserText | UserSpeechStart | UserSpeechEnd | ClientMetrics | SessionEnd,
+    SessionStart
+    | UserText
+    | UserSpeechStart
+    | UserSpeechEnd
+    | ClientMetrics
+    | SessionEnd
+    | SessionPause
+    | Pong,
     Field(discriminator="type"),
 ]
 client_message_adapter: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)

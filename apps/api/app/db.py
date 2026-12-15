@@ -69,16 +69,48 @@ class Store:
         # Objects stay readable after commit (they are logged and passed around).
         return DBSession(self._engine, expire_on_commit=False)
 
-    def create_session(self, session_id: str, topic: str | None, is_test: bool = False) -> None:
+    def create_session(
+        self,
+        session_id: str,
+        topic: str | None,
+        is_test: bool = False,
+        origin: str | None = None,
+    ) -> None:
         with self._db() as db:
-            db.add(Session(id=session_id, topic=topic, is_test=is_test))
+            db.add(Session(id=session_id, topic=topic, is_test=is_test, origin=origin))
             db.commit()
 
-    def end_session(self, session_id: str) -> None:
+    def end_session(self, session_id: str, rtt_ms: float | None = None) -> None:
+        """Marks the call as over. `rtt_ms`: the network round trip measured on this
+        connection (kept from an earlier connection of a resumed call if None)."""
         with self._db() as db:
             row = db.get(Session, session_id)
-            if row and row.ended_at is None:
+            if row is None:
+                return
+            if row.ended_at is None:
                 row.ended_at = datetime.now(UTC)
+            if rtt_ms is not None:
+                row.rtt_ms = rtt_ms
+            db.commit()
+
+    def get_session(self, session_id: str) -> Session | None:
+        with self._db() as db:
+            return db.get(Session, session_id)
+
+    def reopen_session(self, session_id: str) -> None:
+        """A cut-off call continues: it is live again until the next disconnect."""
+        with self._db() as db:
+            row = db.get(Session, session_id)
+            if row is not None:
+                row.ended_at = None
+                db.commit()
+
+    def set_history_summary(self, session_id: str, summary: str, upto: int) -> None:
+        with self._db() as db:
+            row = db.get(Session, session_id)
+            if row is not None:
+                row.history_summary = summary
+                row.history_summarized_upto = upto
                 db.commit()
 
     def add_turn(self, session_id: str, idx: int, role: str, text: str) -> int:
@@ -181,6 +213,9 @@ class Store:
                 )
             if fluency is not None:
                 db.add(fluency)
+            session = db.get(Session, session_id)
+            if session is not None:
+                session.answers += 1
             db.commit()
 
     def skill_states(self, user_id: str) -> list[SkillState]:
