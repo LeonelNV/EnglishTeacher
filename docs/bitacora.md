@@ -353,3 +353,5 @@ Lo que se corrigió en el README a partir de la prueba: la sección *Without a G
 Sin errores en consola.
 
 **Bug encontrado en la prueba.** Los análisis de una llamada reanudada se guardaban con el id provisional del socket nuevo, no con el de la llamada: el resumen contaba 1 respuesta de 2. Se corrigió y se agregó un test que falla sin el arreglo. La única fila afectada era de una llamada de prueba y se reasignó a mano.
+
+**Llamada de 10 minutos** (iPhone emulado por Tailscale, audio del aprendiz en bucle): 36 respuestas en un solo socket, sin reconexiones ni pausas y sin errores en consola. Fin del turno → primer sonido en el navegador: p50 **1678 ms** y p95 1967 ms (servidor: p50 1663 ms). RTT 1.8 ms, porque el navegador corre en la misma PC. Costo: $0.046.
