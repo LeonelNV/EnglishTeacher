@@ -9,8 +9,8 @@
  * enough to get the summary.
  */
 
-import type { MicVAD } from '@ricky0123/vad-web'
-
+import type { VoiceInput } from '../audio/mic'
+import { isLive, requestMicrophone, stopStream } from '../audio/micStream'
 import { float32ToPcm16 } from '../audio/pcm'
 import { PauseDetector } from '../audio/pauseDetector'
 import { AudioPlayer } from '../audio/player'
@@ -25,6 +25,8 @@ import { ScreenWakeLock } from './wakeLock'
  * sends session.summary and closes. Past this, give up on the summary.
  */
 export const SUMMARY_TIMEOUT_MS = 15_000
+
+const MIC_UNAVAILABLE = 'The microphone is not available. Check the permission, or type instead.'
 
 /**
  * Phones suspend a page in the background (no microphone, sockets dropped): there the
@@ -50,8 +52,15 @@ export class VoiceCall {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   /** Reconnecting only to hang up: no reply, session.end right away. */
   private endOnOpen = false
-  private vad: MicVAD | null = null
+  /**
+   * The microphone, asked for in the tap that starts (or continues) the call, until the
+   * VAD takes it over. Null when there is none: denied, or not offered (plain http).
+   */
+  private micStream: MediaStream | null = null
+  private vad: VoiceInput | null = null
   private micStarting = false
+  /** The last request for the microphone failed: say so once the call is up. */
+  private micDenied = false
   private muted = false
   private closed = false
   private hungUp = false
@@ -62,7 +71,11 @@ export class VoiceCall {
   /** Pauses inside the learner's turn make the avatar nod. */
   private pauses: PauseDetector | null = null
 
-  /** Call from a click handler: the audio context needs a user gesture. */
+  /**
+   * Call from a click handler: the audio context and the microphone prompt need the
+   * user gesture. The call connects once the microphone is settled, so the permission
+   * prompt never covers Aria's greeting.
+   */
   constructor(dispatch: (action: CallAction) => void, getState: () => CallState, topic: string) {
     this.dispatch = dispatch
     this.getState = getState
@@ -77,7 +90,7 @@ export class VoiceCall {
     }
     document.addEventListener('visibilitychange', this.onVisibilityChange)
     window.addEventListener('online', this.onOnline)
-    this.connect()
+    this.connectWithMicrophone()
   }
 
   /** Loudness of Aria's voice right now (0-1), for the avatar. */
@@ -96,7 +109,7 @@ export class VoiceCall {
     this.muted = muted
     if (!this.vad) return
     if (muted) await this.vad.pause()
-    else await this.vad.start()
+    else await this.vad.resume()
   }
 
   /** "Continue call" on a paused call. Call from the click: iOS needs the gesture. */
@@ -106,7 +119,7 @@ export class VoiceCall {
     this.player.unlock()
     this.reconnectAttempt = 1
     this.dispatch({ type: 'call.reconnecting', attempt: 1 })
-    this.connect()
+    this.connectWithMicrophone()
   }
 
   /** Stops the mic and Aria's voice now; the connection stays open for the summary. */
@@ -153,6 +166,36 @@ export class VoiceCall {
   }
 
   // --- connection -----------------------------------------------------------
+
+  /**
+   * Asks for the microphone (if the call has none yet), then connects. getUserMedia is
+   * called synchronously here, so it must be reached from a click without an `await`.
+   * Without a microphone the call still goes ahead, by text.
+   */
+  private connectWithMicrophone(): void {
+    if (this.vad || (this.micStream && isLive(this.micStream))) {
+      this.connect()
+      return
+    }
+    this.micStream = null
+    requestMicrophone()
+      .then(
+        (stream) => {
+          if (this.closed || this.hungUp || this.paused) stopStream(stream)
+          else this.micStream = stream
+          this.micDenied = false
+        },
+        (error: unknown) => {
+          console.error(error)
+          // Shown after session.ready, which clears earlier errors.
+          this.micDenied = true
+        },
+      )
+      .finally(() => {
+        // Hung up while the prompt was open: hangUp() already connected to end it.
+        if (!this.closed && !this.hungUp && !this.paused) this.connect()
+      })
+  }
 
   private connect(): void {
     this.live = false
@@ -289,15 +332,25 @@ export class VoiceCall {
       this.player.sampleRate = msg.audio.output_sample_rate
       if (!this.hungUp) {
         void this.wakeLock.acquire()
-        if (msg.audio.input && !this.vad && !this.micStarting) void this.startMicrophone()
+        if (!msg.audio.input) {
+          // No speech recognition on the server: the call is by text, give the mic back.
+          if (this.micStream) stopStream(this.micStream)
+          this.micStream = null
+        } else if (this.micStream && !this.vad && !this.micStarting) {
+          void this.startMicrophone(this.micStream)
+        }
       }
     }
     this.dispatch({ type: 'server', msg })
+    if (msg.type === 'session.ready' && msg.audio.input && this.micDenied && !this.hungUp) {
+      this.micDenied = false
+      this.dispatch({ type: 'error.shown', message: MIC_UNAVAILABLE })
+    }
   }
 
   // --- microphone -----------------------------------------------------------
 
-  private async startMicrophone(): Promise<void> {
+  private async startMicrophone(stream: MediaStream): Promise<void> {
     this.micStarting = true
     try {
       // Loaded on demand: the VAD brings onnxruntime-web (~0.5 MB of JS).
@@ -307,23 +360,28 @@ export class VoiceCall {
         VAD_SETTINGS.negativeSpeechThreshold,
         VAD_SETTINGS.positiveSpeechThreshold,
       )
-      const vad = await startVoiceInput({
-        onSpeechMaybe: () => {
-          if (this.live) this.player.duck()
+      const vad = await startVoiceInput(
+        {
+          onSpeechMaybe: () => {
+            if (this.live) this.player.duck()
+          },
+          onMisfire: () => {
+            this.player.unduck()
+          },
+          onSpeechStart: () => {
+            this.onSpeechStart()
+          },
+          onSpeechEnd: (audio) => {
+            this.onSpeechEnd(audio)
+          },
+          onFrame: (probability) => {
+            this.onFrame(probability)
+          },
         },
-        onMisfire: () => {
-          this.player.unduck()
-        },
-        onSpeechStart: () => {
-          this.onSpeechStart()
-        },
-        onSpeechEnd: (audio) => {
-          this.onSpeechEnd(audio)
-        },
-        onFrame: (probability) => {
-          this.onFrame(probability)
-        },
-      })
+        stream,
+      )
+      // The VAD owns the stream now (it stops it on destroy).
+      if (this.micStream === stream) this.micStream = null
       if (this.closed || this.hungUp || this.paused) {
         await vad.destroy()
         return
@@ -332,19 +390,21 @@ export class VoiceCall {
       if (this.muted) await vad.pause()
     } catch (error) {
       console.error(error)
-      this.dispatch({
-        type: 'error.shown',
-        message: 'The microphone is not available. Check the permission, or type instead.',
-      })
+      this.dispatch({ type: 'error.shown', message: MIC_UNAVAILABLE })
     } finally {
       this.micStarting = false
     }
   }
 
-  /** Turns the microphone off (paused call or hang-up): a new VAD starts on resume. */
+  /**
+   * Gives the microphone back (paused call or hang-up). "Continue call" asks for it
+   * again from its tap, and a new VAD starts on the resumed session.
+   */
   private async stopMicrophone(): Promise<void> {
     const vad = this.vad
     this.vad = null
+    if (this.micStream) stopStream(this.micStream)
+    this.micStream = null
     await vad?.destroy()
   }
 

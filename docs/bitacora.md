@@ -355,3 +355,22 @@ Sin errores en consola.
 **Bug encontrado en la prueba.** Los análisis de una llamada reanudada se guardaban con el id provisional del socket nuevo, no con el de la llamada: el resumen contaba 1 respuesta de 2. Se corrigió y se agregó un test que falla sin el arreglo. La única fila afectada era de una llamada de prueba y se reasignó a mano.
 
 **Llamada de 10 minutos** (iPhone emulado por Tailscale, audio del aprendiz en bucle): 36 respuestas en un solo socket, sin reconexiones ni pausas y sin errores en consola. Fin del turno → primer sonido en el navegador: p50 **1678 ms** y p95 1967 ms (servidor: p50 1663 ms). RTT 1.8 ms, porque el navegador corre en la misma PC. Costo: $0.046.
+
+**Prueba en el iPhone real.** Pausa, *Continue call* y la caché del VAD funcionaron. Dos detalles:
+
+1. *Permiso del micrófono.* El aviso de iOS salía cuando Aria empezaba a saludar y tapaba lo que decía. La app pedía el micrófono después de `session.ready`, y *Mute* y *Continue call* lo volvían a pedir.
+2. *Palabras mal entendidas* ("indie rock" → "in Iraq", "Jaguares" → "Juarez"). Ver la medición de STT más abajo.
+
+**Arreglo del micrófono.** Se pide en el toque de *Start call*, antes de conectar, y se usa un solo stream en toda la llamada. *Mute* deshabilita la pista en lugar de soltarla. *Continue call* lo pide en su propio toque. Si se niega, la llamada sigue por texto. Detalle en [arquitectura.md](arquitectura.md).
+
+Prueba E2E con `getUserMedia` instrumentado (con un aviso que tarda 1.5 s):
+
+| Momento | Eventos |
+|---|---|
+| Durante el aviso | solo `getUserMedia`; el socket todavía no se abre |
+| Al saludar Aria | `getUserMedia` → permiso → socket |
+| Mute + Unmute | nada (ni aviso nuevo ni pista detenida) |
+| Pausa en segundo plano | se detiene la pista |
+| *Continue call* | `getUserMedia` → permiso → socket |
+| Colgar | se detiene la pista |
+| Permiso negado | socket sin micrófono, aviso "The microphone is not available…", y Aria contesta lo escrito |
