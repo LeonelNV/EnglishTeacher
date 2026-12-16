@@ -29,6 +29,8 @@ class Transcript:
     text: str
     audio_ms: float
     words: list[Word] = field(default_factory=list)
+    # Set when a second, bigger model transcribed the turn again: the first text.
+    first_pass: str | None = None
 
 
 class STTProvider(Protocol):
@@ -41,6 +43,46 @@ class STTProvider(Protocol):
         fragments). It helps with names and topic words: "Mistborn", "cousins".
         """
         ...
+
+
+# Hesitations are often unsure without meaning anything: they don't trigger a recheck.
+_FILLERS = {"um", "umm", "uh", "uhh", "uhm", "hmm", "mm", "er", "erm", "ah", "eh"}
+
+
+def lowest_word_probability(transcript: Transcript) -> float:
+    """Confidence of the least sure real word (fillers and bare punctuation skipped)."""
+    probabilities = [
+        w.probability
+        for w in transcript.words
+        if (word := "".join(c for c in w.text.lower() if c.isalnum() or c == "'"))
+        and word not in _FILLERS
+    ]
+    return min(probabilities, default=1.0)
+
+
+class SecondOpinionSTT:
+    """A fast model first; when it is unsure of a word, a bigger one transcribes again.
+
+    small.en mishears names and Spanish words ("Jaguares" -> "Juarez") and then is
+    usually unsure of them. Measured on the learner's calls (docs/bitacora.md): below
+    0.4, 27 % of the turns are redone (+1.3 s each) and 2 of 3 of those errors are fixed.
+    """
+
+    def __init__(self, first: STTProvider, second: STTProvider, below: float) -> None:
+        self._first = first
+        self._second = second
+        self._below = below
+        self.name = f"{first.name}+second-opinion"
+
+    async def transcribe(self, pcm16: bytes, context: str = "") -> Transcript:
+        first = await self._first.transcribe(pcm16, context)
+        lowest = lowest_word_probability(first)
+        if lowest >= self._below:
+            return first
+        second = await self._second.transcribe(pcm16, context)
+        log.info("stt second opinion", extra={"lowest": round(lowest, 3)})
+        second.first_pass = first.text
+        return second
 
 
 class WhisperSTT:

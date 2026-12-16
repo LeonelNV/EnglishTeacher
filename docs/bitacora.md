@@ -418,3 +418,11 @@ Se compararon dos opciones con los 180 turnos grabados de las 10 llamadas del ap
 En los turnos donde se activa, A tarda más que B porque corre los dos modelos uno tras otro; B solo cambia un modelo por el otro. En las 18 frases con referencia de la llamada `53ef` el WER es: `small.en` 1.7 %, `large-v3-turbo` 2.4 % y A < 0.4 0.7 %. En esa llamada los errores eran casi todos de forma.
 
 **Prueba de B en uso real.** Se activa con `WHISPER_MODEL=large-v3-turbo` en el `.env`, sin cambios de código. La conversación y el análisis cargan cada uno su copia del modelo: la VRAM pasa de 3.0 a 3.6 GB de 6.
+
+Resultado de una llamada real con B (13 turnos, iPhone por Tailscale):
+
+- *Latencia.* Del fin del turno al primer sonido en el teléfono, p50 **2.41 s**, contra 1.89 s en la llamada anterior con `small.en`. El aprendiz notó la espera.
+- *STT en vivo.* p50 1.37 s, más que en la medición porque la GPU se comparte con Kokoro y con el análisis.
+- *Nombre de la banda.* Tampoco entendió "Balu Brigada" ("Valor Brigada", "value brigada", "Obrigada"). En "Valor Brigada" ninguna palabra quedó con confianza baja: ninguna de las dos opciones lo habría corregido.
+
+**Opción A en el código.** `STT_SECOND_OPINION_BELOW` (0 = apagado) envuelve el STT de la conversación en `SecondOpinionSTT`: si alguna palabra real (sin muletillas ni puntuación) queda bajo el umbral, el modelo del análisis, que ya está cargado, transcribe el turno otra vez. No usa más VRAM. El `manifest.jsonl` guarda el primer texto en `first_pass`. En una prueba con un turno grabado del aprendiz, "Same is how it is, like ours" pasó a "Name is Jaguares, like Jaguars". En ese turno el STT tardó 1.9–2.0 s en total.

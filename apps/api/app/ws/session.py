@@ -462,13 +462,19 @@ class ConversationSession:
         if self._audio_log is not None:
             record = {
                 "ts": datetime.now(UTC).isoformat(timespec="seconds"),
-                "model": self._c.settings.whisper_model,
+                "model": (
+                    self._c.settings.analysis_stt_model
+                    if transcript.first_pass is not None
+                    else self._c.settings.whisper_model
+                ),
                 "text": transcript.text,
                 "context": context,
                 "context_used": use_context,
                 "stt_ms": timing.stt_ms,
                 "words": [[w.text, round(w.probability, 3)] for w in transcript.words],
             }
+            if transcript.first_pass is not None:
+                record["first_pass"] = transcript.first_pass
             await self._save_audio(self._audio_log, pcm, record)
         audio = (pcm, transcript.words, timing.received_at - transcript.audio_ms / 1000)
         if seq != self._speech_seq:
