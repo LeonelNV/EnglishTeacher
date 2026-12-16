@@ -26,6 +26,8 @@ Navegador (React + Vite)                 WebSocket /ws/session              Fast
   - `talk_<emoción>` cuando **empieza a sonar** cada oración; entre dos oraciones de la misma respuesta se mantiene la última.
   - `listen_idle` al terminar el audio o al interrumpir.
 
+  Dentro del círculo de la llamada (`framed`), Aria se ve 20 % más grande y un poco más abajo, así que el borde del círculo corta su cuerpo y no queda un hueco blanco debajo. La máscara solo recorta la mitad de abajo: los signos junto a su cabeza ("?", "!") pueden salirse del círculo. En `/avatar-debug` se ven las dos versiones.
+
   Cambio de pose con fundido de 150 ms. El rebote al hablar sigue el volumen real del audio (`AnalyserNode`). `blink.png` aparece cada 3–6 s en `idle` y `listen_idle`. Si falta una imagen se muestra un placeholder. En `/avatar-debug` se fuerza cada pose a mano.
 - **Análisis del aprendiz** ([ws/analysis.py](../apps/api/app/ws/analysis.py)). Una *respuesta* es todo lo que el aprendiz dijo entre dos respuestas de Aria (puede ser de varios fragmentos). Cuando Aria empieza a responder, la respuesta pasa al análisis, que corre en segundo plano y en orden:
   1. Espera a que la conversación deje libre la GPU: Aria ya sintetizó su respuesta y el aprendiz no está hablando ni siendo transcrito.

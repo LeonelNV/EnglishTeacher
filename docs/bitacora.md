@@ -473,3 +473,5 @@ Sin dependencias nuevas: la hoja deslizable mide unas 150 líneas.
 - Las pruebas de la Fase 2a (pausa, *Continue call*, reconexión, micrófono) siguen pasando. No hubo errores en consola.
 
 **Bug encontrado en la prueba.** Cerrada, la hoja se desplazaba por debajo de su contenedor y tapaba *Mute*: el toque no llegaba al botón. El contenedor ahora recorta lo que sobresale (`overflow-hidden`).
+
+**Ajuste tras la prueba en el iPhone** (pedido del aprendiz): debajo de Aria quedaba un hueco blanco entre su cuerpo y el borde del círculo. Ahora, dentro del círculo, Aria se ve 20 % más grande y 5 % más abajo, y el borde corta su cuerpo. Solo se recorta la mitad de abajo: con el círculo completo se habrían cortado los signos de "confused" y "surprised", que se salen a los lados. Se revisaron las 15 poses una por una.

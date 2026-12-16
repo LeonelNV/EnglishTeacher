@@ -23,6 +23,12 @@ interface AvatarProps {
   /** Loudness of Aria's voice (0-1), read on every animation frame while she talks. */
   level?: () => number
   blink?: boolean
+  /**
+   * Inside the call's circle (.stage): bigger and lower, her body cut by the circle's
+   * edge instead of ending above it. Above the middle nothing is cut, so the marks
+   * around her head ("?", "!") still show.
+   */
+  framed?: boolean
   className?: string
   /** For the debug page: which images loaded and which fell back to a placeholder. */
   onAssetStatus?: (status: Record<string, AssetStatus>) => void
@@ -33,7 +39,14 @@ const BLINK_MS = 150
 const BLINK_EVERY_MS: [number, number] = [3000, 6000]
 const BOUNCE_PX = 8
 
-export function Avatar({ pose, level, blink = true, className = '', onAssetStatus }: AvatarProps) {
+export function Avatar({
+  pose,
+  level,
+  blink = true,
+  framed = false,
+  className = '',
+  onAssetStatus,
+}: AvatarProps) {
   const [status, setStatus] = useState<Record<string, AssetStatus>>(() =>
     Object.fromEntries(IMAGES.map((name) => [name, 'loading'])),
   )
@@ -66,41 +79,43 @@ export function Avatar({ pose, level, blink = true, className = '', onAssetStatu
 
   return (
     <div
-      className={`relative aspect-square ${className}`}
+      className={`relative aspect-square ${framed ? 'avatar-framed' : ''} ${className}`}
       role="img"
       aria-label={`Aria (${pose.replace('_', ' ')})`}
       data-testid="avatar"
       data-pose={pose}
     >
-      <div ref={bounceRef} className="absolute inset-0">
-        {/* The nod animation restarts every time the class comes back. */}
-        <div className={`absolute inset-0 ${pose === 'listen_nod' ? 'avatar-nod' : ''}`}>
-          {IMAGES.map((name) => {
-            const visible = name === BLINK_IMAGE ? blinking : name === pose
-            const fade = name === BLINK_IMAGE ? '' : 'transition-opacity duration-150'
-            const opacity = visible ? 'opacity-100' : 'opacity-0'
-            if (status[name] === 'missing') {
-              return name === BLINK_IMAGE ? null : (
-                <Placeholder key={name} name={name} className={`${fade} ${opacity}`} />
+      <div className={`absolute inset-0 ${framed ? 'avatar-framed-art' : ''}`}>
+        <div ref={bounceRef} className="absolute inset-0">
+          {/* The nod animation restarts every time the class comes back. */}
+          <div className={`absolute inset-0 ${pose === 'listen_nod' ? 'avatar-nod' : ''}`}>
+            {IMAGES.map((name) => {
+              const visible = name === BLINK_IMAGE ? blinking : name === pose
+              const fade = name === BLINK_IMAGE ? '' : 'transition-opacity duration-150'
+              const opacity = visible ? 'opacity-100' : 'opacity-0'
+              if (status[name] === 'missing') {
+                return name === BLINK_IMAGE ? null : (
+                  <Placeholder key={name} name={name} className={`${fade} ${opacity}`} />
+                )
+              }
+              return (
+                <img
+                  key={name}
+                  src={avatarImageUrl(name)}
+                  alt=""
+                  draggable={false}
+                  decoding="async"
+                  onLoad={() => {
+                    mark(name, 'loaded')
+                  }}
+                  onError={() => {
+                    mark(name, 'missing')
+                  }}
+                  className={`absolute inset-0 h-full w-full select-none object-contain ${fade} ${opacity}`}
+                />
               )
-            }
-            return (
-              <img
-                key={name}
-                src={avatarImageUrl(name)}
-                alt=""
-                draggable={false}
-                decoding="async"
-                onLoad={() => {
-                  mark(name, 'loaded')
-                }}
-                onError={() => {
-                  mark(name, 'missing')
-                }}
-                className={`absolute inset-0 h-full w-full select-none object-contain ${fade} ${opacity}`}
-              />
-            )
-          })}
+            })}
+          </div>
         </div>
       </div>
     </div>

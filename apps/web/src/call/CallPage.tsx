@@ -415,6 +415,7 @@ function Stage(props: {
       <div className="stage" data-state={reconnecting ? 'thinking' : phase}>
         <Avatar
           pose={avatarPose(state, props.nodding)}
+          framed
           level={props.level}
           className={props.avatarClass}
         />
@@ -532,7 +533,7 @@ function PausedPanel(props: { network: boolean; error: string | null; onContinue
       className="appear flex w-full flex-col items-center gap-3 py-3 text-center"
     >
       <div className="stage" data-state="listening">
-        <Avatar pose="idle" className="w-36 sm:w-44" />
+        <Avatar pose="idle" framed className="w-36 sm:w-44" />
       </div>
       <div>
         <h2 className="heading text-xl">Call paused</h2>
@@ -567,7 +568,7 @@ function StartPanel(props: {
       className="card appear m-auto flex w-full max-w-md flex-col gap-5 p-6 sm:p-8"
     >
       <div className="stage mx-auto" data-state="listening">
-        <Avatar pose="idle" className="w-36 sm:w-40" />
+        <Avatar pose="idle" framed className="w-36 sm:w-40" />
       </div>
       <div className="text-center">
         <h2 className="heading text-2xl">

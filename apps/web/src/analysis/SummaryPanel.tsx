@@ -13,7 +13,7 @@ export function SummarizingPanel() {
       className="card appear m-auto flex w-full max-w-md flex-col items-center gap-5 p-8"
     >
       <div className="stage" data-state="thinking">
-        <Avatar pose="thinking" className="w-36 sm:w-40" />
+        <Avatar pose="thinking" framed className="w-36 sm:w-40" />
       </div>
       <p className="text-muted">Preparing your summary…</p>
     </section>
@@ -32,7 +32,7 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
     >
       <div className="flex items-center gap-4">
         <div className="stage shrink-0" data-state="listening">
-          <Avatar pose="talk_happy" className="w-20" />
+          <Avatar pose="talk_happy" framed className="w-20" />
         </div>
         <div>
           <h2 className="heading text-2xl">Call summary</h2>

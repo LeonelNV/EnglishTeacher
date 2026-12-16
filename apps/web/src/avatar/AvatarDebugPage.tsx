@@ -104,6 +104,10 @@ export function AvatarDebugPage() {
             onAssetStatus={setAssets}
             className="w-full max-w-sm rounded-3xl bg-slate-50"
           />
+          <p className="text-sm text-slate-500">In the call:</p>
+          <div className="stage" data-state="listening">
+            <Avatar pose={pose} level={level} blink={blink} framed className="w-48" />
+          </div>
           <p className="font-mono text-sm text-slate-600" data-testid="debug-pose">
             {pose}
           </p>
