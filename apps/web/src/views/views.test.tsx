@@ -54,12 +54,19 @@ describe('NavLinks', () => {
 })
 
 describe('ProfileView', () => {
-  it('groups skills by area and tags what Aria practices', () => {
+  it('groups skills by what Aria practices, what is in progress and what is strong', () => {
     const html = renderToStaticMarkup(<ProfileView profile={PROFILE} />)
     expect(html).toContain('<span class="font-semibold">Practicing:</span> Word order')
     expect(html).toContain('<span class="font-semibold">Already strong:</span> Simple past')
-    expect(html.indexOf('Grammar</h2>')).toBeLessThan(html.indexOf('Vocabulary</h2>'))
-    expect(html).toMatch(/Word order<span class="[^"]*">Practice<\/span>/)
+    // Practicing first and always open; the other groups fold.
+    const at = (text: string) => html.indexOf(text)
+    expect(at('Practicing (1)</h2>')).toBeGreaterThan(-1)
+    expect(at('Practicing (1)</h2>')).toBeLessThan(at('Word order</p>'))
+    expect(at('Word order</p>')).toBeLessThan(at('In progress (1)</h2>'))
+    expect(at('In progress (1)</h2>')).toBeLessThan(at('Word choice</p>'))
+    expect(at('Strong (1)</h2>')).toBeLessThan(at('Simple past</p>'))
+    expect(html).not.toContain('<details open=""')
+    expect(html).toContain('Grammar · ')
     expect(html).toContain('a meeting very long</del>')
     expect(html).toContain('lang="es"')
     expect(html).toContain('Fluency per call')
@@ -72,6 +79,8 @@ describe('ProfileView', () => {
       <ProfileView profile={{ ...PROFILE, weak: [], strong: [] }} />,
     )
     expect(early).toContain('come up 3 times')
+    // Nothing to practice yet: the skills in progress show unfolded.
+    expect(early).toContain('<details open=""')
   })
 })
 

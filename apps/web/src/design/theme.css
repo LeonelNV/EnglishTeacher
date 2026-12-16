@@ -65,6 +65,9 @@
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
+    /* 44 px: the smallest comfortable touch target (PLAN_V2.md, section 4.2). */
+    min-height: 2.75rem;
+    min-width: 2.75rem;
     border-radius: 9999px;
     padding: 0.7rem 1.25rem;
     font-weight: 650;

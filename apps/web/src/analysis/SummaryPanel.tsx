@@ -99,9 +99,16 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
         </div>
       )}
 
-      <button type="button" onClick={props.onNewCall} className="btn btn-accent self-center">
-        <PhoneIcon /> New call
-      </button>
+      {/* On a phone the button stays at the bottom of the panel, in thumb reach. */}
+      <div className="sticky -bottom-5 -mx-5 -mb-5 bg-surface/95 px-5 pt-2 pb-5 backdrop-blur sm:static sm:m-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+        <button
+          type="button"
+          onClick={props.onNewCall}
+          className="btn btn-accent w-full py-3.5 text-lg sm:mx-auto sm:flex sm:w-auto sm:py-2.5 sm:text-base"
+        >
+          <PhoneIcon /> New call
+        </button>
+      </div>
     </section>
   )
 }

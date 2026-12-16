@@ -438,3 +438,38 @@ Resultado de una llamada real con B (13 turnos, iPhone por Tailscale):
 En la llamada con A se volvieron a transcribir 5 de 16 turnos. El STT tardó 0.70 s (p50) en los turnos normales y 2.1 s en los revisados. Cuatro de las cinco revisiones corrigieron el nombre de una banda o una frase hecha. La diferencia entre 1.77 s y 1.89 s es variación entre llamadas, no una mejora de A.
 
 **Idea para después** (propuesta del aprendiz): cuando una respuesta tarde, que Aria haga un sonido breve ("Hmm…") para que la espera no se note.
+
+## Fase 2b (interfaz pensada primero para el celular)
+
+**Antes**, a 390 px de ancho:
+
+- *Mute* y *Hang up* quedaban arriba, lejos del pulgar.
+- La transcripción ocupaba media pantalla.
+- Los enlaces de navegación medían 18 px de alto.
+- La tabla de latencia por origen se salía de la pantalla.
+- El perfil medía 4300 px de alto.
+
+**Qué cambió:**
+
+- *Llamada.* Aria al centro. *Mute*, *Type* y *Hang up* abajo, en botones de 56 px. La transcripción pasó a una hoja deslizable; cerrada muestra la última frase y un aviso de correcciones nuevas.
+- *Navegación.* Barra de pestañas abajo, oculta durante la llamada.
+- *Métricas y fluidez.* En el celular, cada fila de tabla es un bloque con sus valores.
+- *Perfil.* Grupos *Practicing*, *In progress* y *Strong* (los dos últimos plegados).
+- *Resumen y pausa.* *New call* queda fijo abajo; *Continue call* ocupa el ancho.
+- *En todas las pantallas,* botones de al menos 44×44 px.
+- *En la computadora,* nada cambia de lugar.
+
+Sin dependencias nuevas: la hoja deslizable mide unas 150 líneas.
+
+**Prueba E2E** (Edge emulando un iPhone por Tailscale; después, una pasada a 1280 px). Todas pasaron:
+
+- En inicio, perfil (con todo desplegado), métricas, llamada, llamada escribiendo y resumen, nada se sale de lo ancho de la pantalla y todo control mide al menos 44×44 px.
+- La barra de pestañas está abajo y desaparece durante la llamada. *Hang up* queda en el 20 % inferior de la pantalla.
+- La hoja se abre y se cierra con un toque, y también arrastrando hacia arriba y hacia abajo.
+- Con la hoja cerrada aparece "1 new correction", y el aviso se borra al abrirla.
+- *Type* le da el foco al campo.
+- En el resumen, *New call* se ve sin desplazarse.
+- En la computadora, las tablas siguen siendo tablas, los enlaces siguen bajo el título y la llamada no tiene hoja.
+- Las pruebas de la Fase 2a (pausa, *Continue call*, reconexión, micrófono) siguen pasando. No hubo errores en consola.
+
+**Bug encontrado en la prueba.** Cerrada, la hoja se desplazaba por debajo de su contenedor y tapaba *Mute*: el toque no llegaba al botón. El contenedor ahora recorta lo que sobresale (`overflow-hidden`).
