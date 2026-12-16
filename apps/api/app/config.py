@@ -74,6 +74,11 @@ class Settings(BaseSettings):
     # fragments of the same answer) to help with names and topic words. Off until
     # scripts/stt_eval.py shows it helps: a prompt can also make Whisper invent words.
     whisper_context: bool = False
+    # Second opinion: when the conversation model is less sure than this of some word,
+    # the analysis model (ANALYSIS_STT_MODEL) transcribes the turn again. Catches names
+    # and Spanish words small.en mishears, for ~1.3 s more on those turns (about one in
+    # four). 0 = off. 0.4 chosen on the learner's calls (docs/bitacora.md).
+    stt_second_opinion_below: float = 0.4
     # Keep the learner's audio of each voice turn (16 kHz WAV + manifest) for STT
     # evaluation (scripts/stt_eval.py) and later pronunciation work. Local only.
     save_audio: bool = False

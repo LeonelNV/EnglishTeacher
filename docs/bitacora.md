@@ -374,3 +374,67 @@ Prueba E2E con `getUserMedia` instrumentado (con un aviso que tarda 1.5 s):
 | *Continue call* | `getUserMedia` → permiso → socket |
 | Colgar | se detiene la pista |
 | Permiso negado | socket sin micrófono, aviso "The microphone is not available…", y Aria contesta lo escrito |
+
+## STT de la conversación: medición de dos opciones
+
+En las llamadas del iPhone, `small.en` (el modelo de la conversación) entendió mal nombres propios y palabras en español. El audio estaba bien: RMS ~0.07, sin saturar, y confianza mediana por palabra de 0.89–0.95, como en la PC. `large-v3-turbo`, que ya hace la transcripción literal del análisis, sí los entendía.
+
+Se compararon dos opciones con los 180 turnos grabados de las 10 llamadas del aprendiz, con los mismos ajustes de decodificación que el servidor, sin prompt, en la GPU del contenedor:
+
+- **A (segunda opinión).** Se transcribe con `small.en` y, si alguna palabra sale con confianza menor a un umbral, se vuelve a transcribir con `large-v3-turbo`.
+- **B.** `large-v3-turbo` en todos los turnos.
+
+**Velocidad del STT por turno** (duración mediana del turno: 6.2 s):
+
+| Modelo | p50 | p95 |
+|---|---|---|
+| `small.en` | 458 ms | 1096 ms |
+| `large-v3-turbo` | 1213 ms | 1594 ms |
+
+**Calidad.** Los modelos no coinciden en 61 de 180 turnos. Revisados a mano:
+
+- *21 turnos mejoran con `large-v3-turbo`.* Por ejemplo:
+  - "Caguares / Juarez / Chaguares" → **Jaguares**
+  - "in Iraq" → **Indie Rock**
+  - "bossada" → **posada**
+  - "Atlantis / Nacitos de la Bruma / Relidadesa Medida" → **Elantris / Nacidos de la Bruma / Realidades a Medida**
+  - "El Pozo de la Sensión" → **El Pozo de la Ascensión**
+  - "Las Armadores" → **las armaduras**
+  - "dreto mark" → **retomar**
+  - "Don't tell you that I won't" → **Danza de Dragones**
+- *4 turnos empeoran.*
+  - Se omitió "projecto Hail Mary of Andy Ware".
+  - "I-N-D-Y Rock" quedó en "INDY".
+  - "10 short stories" quedó en "then short stories".
+  - "That one" quedó en "that guanice".
+- *El resto son diferencias de forma:* puntuación, muletillas, contracciones.
+
+| Opción | Turnos más lentos | Cuánto más lento | Promedio por turno | Mejora | Empeora |
+|---|---|---|---|---|---|
+| A, si alguna palabra < 0.4 | 27 % | +1.26 s | +0.41 s | 14 de 21 | 2 |
+| A, si alguna palabra < 0.5 | 46 % | +1.24 s | +0.65 s | 18 de 21 | 3 |
+| B | 100 % | +0.76 s | +0.76 s | 21 de 21 | 4 |
+
+En los turnos donde se activa, A tarda más que B porque corre los dos modelos uno tras otro; B solo cambia un modelo por el otro. En las 18 frases con referencia de la llamada `53ef` el WER es: `small.en` 1.7 %, `large-v3-turbo` 2.4 % y A < 0.4 0.7 %. En esa llamada los errores eran casi todos de forma.
+
+**Prueba de B en uso real.** Se activa con `WHISPER_MODEL=large-v3-turbo` en el `.env`, sin cambios de código. La conversación y el análisis cargan cada uno su copia del modelo: la VRAM pasa de 3.0 a 3.6 GB de 6.
+
+Resultado de una llamada real con B (13 turnos, iPhone por Tailscale):
+
+- *Latencia.* Del fin del turno al primer sonido en el teléfono, p50 **2.41 s**, contra 1.89 s en la llamada anterior con `small.en`. El aprendiz notó la espera.
+- *STT en vivo.* p50 1.37 s, más que en la medición porque la GPU se comparte con Kokoro y con el análisis.
+- *Nombre de la banda.* Tampoco entendió "Balu Brigada" ("Valor Brigada", "value brigada", "Obrigada"). En "Valor Brigada" ninguna palabra quedó con confianza baja: ninguna de las dos opciones lo habría corregido.
+
+**Opción A en el código.** `STT_SECOND_OPINION_BELOW` (0 = apagado) envuelve el STT de la conversación en `SecondOpinionSTT`: si alguna palabra real (sin muletillas ni puntuación) queda bajo el umbral, el modelo del análisis, que ya está cargado, transcribe el turno otra vez. No usa más VRAM. El `manifest.jsonl` guarda el primer texto en `first_pass`. En una prueba con un turno grabado del aprendiz, "Same is how it is, like ours" pasó a "Name is Jaguares, like Jaguars". En ese turno el STT tardó 1.9–2.0 s en total.
+
+**Decisión: A < 0.4** (2026-12-15), tras probar las dos opciones en llamadas reales. Es el valor por defecto de `STT_SECOND_OPINION_BELOW`.
+
+| Llamada real (iPhone por Tailscale) | Fin del turno → primer sonido en el teléfono, p50 |
+|---|---|
+| `small.en` solo | 1.89 s |
+| B, `large-v3-turbo` siempre | 2.41 s |
+| **A < 0.4** | **1.77 s** |
+
+En la llamada con A se volvieron a transcribir 5 de 16 turnos. El STT tardó 0.70 s (p50) en los turnos normales y 2.1 s en los revisados. Cuatro de las cinco revisiones corrigieron el nombre de una banda o una frase hecha. La diferencia entre 1.77 s y 1.89 s es variación entre llamadas, no una mejora de A.
+
+**Idea para después** (propuesta del aprendiz): cuando una respuesta tarde, que Aria haga un sonido breve ("Hmm…") para que la espera no se note.

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from app.config import Settings
 from app.db import Store, make_engine
 from app.providers.llm import LLMProvider, build_provider
-from app.providers.stt import STTProvider
+from app.providers.stt import SecondOpinionSTT, STTProvider
 from app.providers.tts import TTSProvider
 from app.services.llm_client import BudgetGuard, LLMClient
 from app.services.pricing import load_pricing, resolve_price
@@ -106,6 +106,9 @@ def build_container(
     s = settings
     stt, tts = speech(s)
     analysis_stt = analysis_speech(s) if s.analysis_enabled else None
+    if stt is not None and analysis_stt is not None and s.stt_second_opinion_below > 0:
+        # The analysis model is already loaded: the recheck needs no more VRAM.
+        stt = SecondOpinionSTT(stt, analysis_stt, s.stt_second_opinion_below)
     return Container(
         settings=s,
         store=store,
