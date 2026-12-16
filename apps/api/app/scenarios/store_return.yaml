@@ -1,0 +1,41 @@
+id: store_return
+title_es: Devolver algo en una tienda
+title_en: Returning something at a store
+level: B1
+aria_role: "A customer service clerk at a clothing store in a mall in Miami"
+user_role: "A customer who wants to return a jacket bought last week"
+user_role_es: "Eres un cliente que quiere devolver una chamarra que compró la semana pasada."
+setting: "Saturday afternoon at the customer service desk"
+opening_line: "[happy] Hi! [curious] What can I do for you today?"
+goals:
+  - id: say_return
+    es: Di que quieres devolver algo
+    en: Say they want to return something
+    phrases:
+      - en: "I'd like to return this jacket."
+        es: "Quisiera devolver esta chamarra."
+  - id: explain_problem
+    es: Explica qué tiene de malo
+    en: Explain what is wrong with it
+    phrases:
+      - en: "It's too small for me."
+        es: "Me queda muy chica."
+      - en: "The zipper is broken."
+        es: "El cierre está roto."
+  - id: mention_receipt
+    es: Habla del ticket de compra
+    en: Talk about the receipt, for example that they have it or lost it
+    phrases:
+      - en: "Here's the receipt."
+        es: "Aquí está el ticket."
+  - id: refund_or_exchange
+    es: Pide un reembolso o un cambio
+    en: Ask for a refund or an exchange
+    phrases:
+      - en: "Can I get a refund?"
+        es: "¿Me pueden regresar el dinero?"
+      - en: "Could I exchange it for a bigger size?"
+        es: "¿La puedo cambiar por una talla más grande?"
+twists:
+  - "The jacket was on sale, and sale items can only be exchanged, not refunded"
+  - "The store doesn't have the jacket in another size right now"

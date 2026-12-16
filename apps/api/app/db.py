@@ -75,9 +75,20 @@ class Store:
         topic: str | None,
         is_test: bool = False,
         origin: str | None = None,
+        mode: str = "free",
+        scenario_id: str | None = None,
     ) -> None:
         with self._db() as db:
-            db.add(Session(id=session_id, topic=topic, is_test=is_test, origin=origin))
+            db.add(
+                Session(
+                    id=session_id,
+                    topic=topic,
+                    is_test=is_test,
+                    origin=origin,
+                    mode=mode,
+                    scenario_id=scenario_id,
+                )
+            )
             db.commit()
 
     def end_session(self, session_id: str, rtt_ms: float | None = None) -> None:
@@ -111,6 +122,14 @@ class Store:
             if row is not None:
                 row.history_summary = summary
                 row.history_summarized_upto = upto
+                db.commit()
+
+    def set_scene_state(self, session_id: str, goals_met: Sequence[str], twist_used: bool) -> None:
+        with self._db() as db:
+            row = db.get(Session, session_id)
+            if row is not None:
+                row.goals_met = ",".join(goals_met)
+                row.twist_used = twist_used
                 db.commit()
 
     def add_turn(self, session_id: str, idx: int, role: str, text: str) -> int:

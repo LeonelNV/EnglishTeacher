@@ -1,0 +1,41 @@
+id: cafe
+title_es: Pedir en una cafetería
+title_en: Ordering at a coffee shop
+level: A2
+aria_role: "A cheerful barista at a small coffee shop in Seattle"
+user_role: "A customer stopping by on the way to work"
+user_role_es: "Eres un cliente que pasa por un café antes del trabajo."
+setting: "Monday morning, there is a short line behind the customer"
+opening_line: "[happy] Good morning! [curious] What can I get started for you?"
+goals:
+  - id: order_coffee
+    es: Pide un café y di de qué tamaño
+    en: Order a coffee and say what size
+    phrases:
+      - en: "Can I get a medium latte, please?"
+        es: "¿Me da un latte mediano, por favor?"
+  - id: change_order
+    es: Pide un cambio en tu bebida (otra leche, sin azúcar...)
+    en: Ask for a change to the drink, like another kind of milk or no sugar
+    phrases:
+      - en: "Could I get it with oat milk?"
+        es: "¿Me lo puede hacer con leche de avena?"
+      - en: "No sugar, please."
+        es: "Sin azúcar, por favor."
+  - id: order_food
+    es: Pide algo de comer
+    en: Order something to eat
+    phrases:
+      - en: "I'll also take a blueberry muffin."
+        es: "También voy a llevar un panqué de mora azul."
+  - id: ask_price
+    es: Pregunta cuánto es y paga
+    en: Ask how much it is and pay
+    phrases:
+      - en: "How much is that?"
+        es: "¿Cuánto es?"
+      - en: "Can I pay by card?"
+        es: "¿Puedo pagar con tarjeta?"
+twists:
+  - "The coffee shop just ran out of the milk the customer asked for"
+  - "The card machine is not working, so it's cash only right now"

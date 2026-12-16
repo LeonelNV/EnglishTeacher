@@ -71,6 +71,10 @@ export interface CallState {
   pauseReason: PauseReason | null
   /** Current automatic reconnection attempt (1, 2, …) while `reconnecting`. */
   reconnectAttempt: number
+  /** Roleplay: the goals met so far (null: not a roleplay, or no update yet). */
+  goals: { met: string[]; complete: boolean } | null
+  /** Roleplay: seconds of silence after Aria's turn before a hint shows (0: never). */
+  hintAfterS: number
 }
 
 export type CallAction =
@@ -109,6 +113,8 @@ export const initialCallState: CallState = {
   summary: null,
   pauseReason: null,
   reconnectAttempt: 0,
+  goals: null,
+  hintAfterS: 0,
 }
 
 export function callPhase(state: CallState): CallPhase {
@@ -236,6 +242,7 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
         pauseReason: null,
         reconnectAttempt: 0,
         error: null,
+        hintAfterS: msg.roleplay?.hint_after_s ?? 0,
         // A resumed call: Aria speaks first (welcome back, or her answer).
         waitingForTutor: msg.resumed ? true : state.waitingForTutor,
       }
@@ -295,6 +302,8 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
     case 'session.summary': {
       return { ...state, summary: msg }
     }
+    case 'goals.update':
+      return { ...state, goals: { met: msg.met, complete: msg.complete } }
     case 'ping':
       return state // answered by VoiceCall
     case 'error':

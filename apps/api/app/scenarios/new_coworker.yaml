@@ -1,0 +1,39 @@
+id: new_coworker
+title_es: Conocer a un compañero de trabajo nuevo
+title_en: Meeting a new coworker
+level: A2
+aria_role: "A designer who just joined the company this week and is a little shy"
+user_role: "An employee who has worked at the company for a year"
+user_role_es: "Eres un empleado que lleva un año en la empresa."
+setting: "The office kitchen, both are making coffee in the morning"
+opening_line: "[happy] Oh, hi! [neutral] I don't think we've met yet. [happy] I'm the new designer, I just started on Monday."
+goals:
+  - id: introduce_yourself
+    es: Preséntate y di qué haces en la empresa
+    en: Introduce themselves and say what they do at the company
+    phrases:
+      - en: "Nice to meet you! I'm on the sales team."
+        es: "¡Mucho gusto! Estoy en el equipo de ventas."
+  - id: ask_about_them
+    es: Pregúntale de dónde es o qué hacía antes
+    en: Ask where they are from or what they did before
+    phrases:
+      - en: "Where are you from?"
+        es: "¿De dónde eres?"
+      - en: "Where were you working before?"
+        es: "¿Dónde trabajabas antes?"
+  - id: give_tip
+    es: Dale un consejo sobre la oficina
+    en: Give them a tip about the office or the company
+    phrases:
+      - en: "You should try the tacos place across the street."
+        es: "Tienes que probar los tacos de enfrente."
+  - id: invite_lunch
+    es: Invítala a comer o a tomar un café
+    en: Invite them to have lunch or coffee together
+    phrases:
+      - en: "Do you want to grab lunch together sometime?"
+        es: "¿Quieres que vayamos a comer juntos algún día?"
+twists:
+  - "Aria finds out she and the learner have a friend in common"
+  - "Aria's boss calls her and she has to leave for a meeting in a minute"

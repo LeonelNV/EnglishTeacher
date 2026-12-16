@@ -10,6 +10,7 @@ import { avatarImageUrl, talkPose } from '../avatar/poses'
 import {
   ChevronIcon,
   HangUpIcon,
+  HintIcon,
   KeyboardIcon,
   MicIcon,
   MicOffIcon,
@@ -17,7 +18,9 @@ import {
   Sparkle,
 } from '../design/icons'
 import { useMediaQuery, WIDE_QUERY } from '../design/useMediaQuery'
+import { useJson, type Loaded } from '../views/api'
 import { NavLinks, TabBar } from '../views/NavLinks'
+import type { CallMode } from '../ws/protocol'
 import { BottomSheet } from './BottomSheet'
 import {
   callPhase,
@@ -29,12 +32,17 @@ import {
   type CallState,
   type ChatEntry,
 } from './callReducer'
+import { hintAt, parseScenarios, type Hint, type Scenario } from './roleplay'
+import { GoalsCard, GoalsPill, HintCard, ScenarioPicker } from './RoleplayParts'
 import { SHEET_PEEK_PX, unseenCorrections } from './sheet'
-import { VoiceCall } from './voiceCall'
+import { VoiceCall, type CallSetup } from './voiceCall'
 
 const MAX_MESSAGE = 1000
 const NOD_MS = 600
 const SHOW_CORRECTIONS_KEY = 'aria.showCorrections'
+// The last mode and scene chosen, preselected on the next visit.
+const MODE_KEY = 'aria.mode'
+const SCENARIO_KEY = 'aria.scenario'
 
 const PHASE_LABEL: Record<CallPhase, string> = {
   listening: 'Listening',
@@ -57,6 +65,13 @@ export function CallPage() {
   const listEndRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [topic, setTopic] = useState('')
+  const [mode, setMode] = useState<CallMode>(() =>
+    localStorage.getItem(MODE_KEY) === 'roleplay' ? 'roleplay' : 'free',
+  )
+  const [scenarioId, setScenarioId] = useState(() => localStorage.getItem(SCENARIO_KEY) ?? '')
+  const scenarios = useJson('/api/scenarios', parseScenarios)
+  // The scene of the call in progress (null: free talk).
+  const [scene, setScene] = useState<Scenario | null>(null)
   const [draft, setDraft] = useState('')
   const [showTranscript, setShowTranscript] = useState(true)
   const [showCorrections, setShowCorrections] = useState(
@@ -69,6 +84,7 @@ export function CallPage() {
   const [seenCorrections, setSeenCorrections] = useState(0)
   const wide = useMediaQuery(WIDE_QUERY)
   const nodding = useNod(state.userPauses)
+  const hint = useHint(state, scene)
   const audioLevel = useCallback(() => callRef.current?.audioLevel() ?? 0, [])
 
   useEffect(() => {
@@ -90,14 +106,37 @@ export function CallPage() {
     box?.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
   }, [state.entries, state.feedback, sheetOpen, wide])
 
+  const chosenScene =
+    scenarios.status === 'ready' ? scenarios.data.find((s) => s.id === scenarioId) : undefined
+
+  function chooseMode(next: CallMode) {
+    setMode(next)
+    localStorage.setItem(MODE_KEY, next)
+  }
+
+  function chooseScene(id: string) {
+    setScenarioId(id)
+    localStorage.setItem(SCENARIO_KEY, id)
+  }
+
   function startCall(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
+    let setup: CallSetup
+    if (mode === 'roleplay') {
+      if (!chosenScene) return
+      setup = { mode: 'roleplay', scenarioId: chosenScene.id }
+      setScene(chosenScene)
+    } else {
+      setup = { mode: 'free', topic: topic.trim() }
+      setScene(null)
+    }
     dispatch({ type: 'call.connecting' })
     setMuted(false)
     setTyping(false)
     setSheetOpen(false)
     setSeenCorrections(0)
-    callRef.current = new VoiceCall(dispatch, () => stateRef.current, topic.trim())
+    hint.reset()
+    callRef.current = new VoiceCall(dispatch, () => stateRef.current, setup)
   }
 
   function sendMessage(event: SubmitEvent<HTMLFormElement>) {
@@ -217,6 +256,10 @@ export function CallPage() {
     </form>
   )
 
+  const met = state.goals?.met ?? []
+  const sceneComplete = state.goals?.complete ?? false
+  const hintCard = hint.current && <HintCard hint={hint.current} onClose={hint.close} />
+
   const stage =
     state.status === 'paused' ? (
       <PausedPanel
@@ -230,7 +273,7 @@ export function CallPage() {
         nodding={nodding}
         muted={muted}
         level={audioLevel}
-        avatarClass={wide ? 'w-44 sm:w-60' : 'w-52'}
+        avatarClass={wide ? (scene ? 'w-44 lg:w-60' : 'w-44 sm:w-60') : 'w-52'}
       />
     )
 
@@ -282,13 +325,33 @@ export function CallPage() {
         <StartPanel
           ended={state.status === 'ended'}
           notice={state.status === 'ended' ? state.error : null}
+          mode={mode}
+          onModeChange={chooseMode}
           topic={topic}
           onTopicChange={setTopic}
+          scenarios={scenarios}
+          scenarioId={chosenScene?.id ?? ''}
+          onScenarioChange={chooseScene}
           onStart={startCall}
         />
       ) : wide ? (
         <>
-          {stage}
+          {scene && state.status !== 'paused' ? (
+            // Goals on Aria's left and the hint on her right: the transcript keeps its room.
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
+              <GoalsCard
+                scenario={scene}
+                met={met}
+                complete={sceneComplete}
+                canHint={active && hint.available}
+                onHint={hint.next}
+              />
+              {stage}
+              <div>{hintCard}</div>
+            </div>
+          ) : (
+            stage
+          )}
           <div className="mb-2 flex justify-end gap-2">
             {correctionsToggle}
             <button
@@ -320,6 +383,13 @@ export function CallPage() {
             >
               {stage}
             </div>
+            {scene && state.status !== 'paused' && (
+              // Under the sheet (z-10) when it is open.
+              <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-1 pt-1">
+                <GoalsPill scenario={scene} met={met} complete={sceneComplete} />
+                {hintCard}
+              </div>
+            )}
             <BottomSheet
               label="Transcript"
               open={sheetOpen}
@@ -353,6 +423,8 @@ export function CallPage() {
             onMute={toggleMute}
             onType={toggleTyping}
             onHangUp={hangUp}
+            onHint={scene ? hint.next : undefined}
+            canHint={active && hint.available}
           />
         </>
       )}
@@ -448,9 +520,16 @@ function CallControls(props: {
   onMute: () => void
   onType: () => void
   onHangUp: () => void
+  /** Roleplay only: show a useful phrase. */
+  onHint?: () => void
+  canHint?: boolean
 }) {
   return (
-    <div className="mt-3 flex items-start justify-center gap-8" role="group" aria-label="Call">
+    <div
+      className={`mt-3 flex items-start justify-center ${props.onHint ? 'gap-5' : 'gap-8'}`}
+      role="group"
+      aria-label="Call"
+    >
       {props.voiceIn && (
         <RoundButton
           label={props.muted ? 'Unmute' : 'Mute'}
@@ -469,6 +548,11 @@ function CallControls(props: {
           onClick={props.onType}
         >
           <KeyboardIcon />
+        </RoundButton>
+      )}
+      {props.onHint && (
+        <RoundButton label="Hint" disabled={!props.canHint} onClick={props.onHint}>
+          <HintIcon />
         </RoundButton>
       )}
       <RoundButton label="Hang up" danger onClick={props.onHangUp}>
@@ -525,6 +609,62 @@ function useNod(pauses: number): boolean {
   return pauses !== settled
 }
 
+/**
+ * Roleplay hints: the "Hint" button shows a useful phrase for the next pending goal (each
+ * tap, the next one), and one shows by itself after `hintAfterS` of silence once Aria
+ * finished speaking. A hint stays until Aria's next reply.
+ */
+function useHint(state: CallState, scene: Scenario | null) {
+  const met = state.goals?.met ?? []
+  const complete = state.goals?.complete ?? false
+  const tutorTurns = state.entries.filter((e) => e.kind === 'tutor').length
+  // Hints shown so far (the next one is the following phrase), and the one on screen.
+  const [count, setCount] = useState(0)
+  const [shown, setShown] = useState<{ n: number; tutorTurns: number } | null>(null)
+  // The silence after this many replies already got its automatic hint.
+  const [autoFor, setAutoFor] = useState(-1)
+
+  const current: Hint | null =
+    scene && shown && shown.tutorTurns === tutorTurns ? hintAt(scene, met, shown.n) : null
+  const available = scene !== null && !complete && hintAt(scene, met, 0) !== null
+
+  const next = useCallback(() => {
+    setShown({ n: count, tutorTurns })
+    setCount(count + 1)
+    setAutoFor(tutorTurns) // asked for one: no automatic hint in this silence
+  }, [count, tutorTurns])
+
+  const silent =
+    scene !== null &&
+    state.status === 'active' &&
+    callPhase(state) === 'listening' &&
+    tutorTurns > 0 &&
+    state.hintAfterS > 0
+  useEffect(() => {
+    if (!silent || !available || current || autoFor === tutorTurns) return
+    const timer = setTimeout(() => {
+      next()
+    }, state.hintAfterS * 1000)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [silent, available, current, autoFor, tutorTurns, state.hintAfterS, next])
+
+  return {
+    current,
+    available,
+    next,
+    close: () => {
+      setShown(null)
+    },
+    reset: () => {
+      setCount(0)
+      setShown(null)
+      setAutoFor(-1)
+    },
+  }
+}
+
 /** A cut-off call: the conversation stays on screen and can be continued. */
 function PausedPanel(props: { network: boolean; error: string | null; onContinue: () => void }) {
   return (
@@ -555,47 +695,99 @@ function PausedPanel(props: { network: boolean; error: string | null; onContinue
   )
 }
 
+const MODES: { mode: CallMode; title: string; text: string }[] = [
+  { mode: 'free', title: 'Free talk', text: 'Chat with Aria about anything.' },
+  { mode: 'roleplay', title: 'Roleplay', text: 'Act out a real-life scene with goals.' },
+]
+
 function StartPanel(props: {
   ended: boolean
   notice: string | null
+  mode: CallMode
+  onModeChange: (mode: CallMode) => void
   topic: string
   onTopicChange: (topic: string) => void
+  scenarios: Loaded<Scenario[]>
+  scenarioId: string
+  onScenarioChange: (id: string) => void
   onStart: (event: SubmitEvent<HTMLFormElement>) => void
 }) {
+  const roleplay = props.mode === 'roleplay'
   return (
     <form
       onSubmit={props.onStart}
-      className="card appear m-auto flex w-full max-w-md flex-col gap-5 p-6 sm:p-8"
+      className="card appear m-auto flex max-h-full w-full max-w-md flex-col gap-5 overflow-y-auto p-6 sm:p-8"
     >
-      <div className="stage mx-auto" data-state="listening">
-        <Avatar pose="idle" framed className="w-36 sm:w-40" />
+      <div className="stage mx-auto shrink-0" data-state="listening">
+        <Avatar pose="idle" framed className="w-28 sm:w-36" />
       </div>
       <div className="text-center">
         <h2 className="heading text-2xl">
           {props.ended ? 'Call ended. Another one?' : 'Ready when you are'}
         </h2>
-        <p className="text-muted">Talk with Aria about anything, in English.</p>
         {props.notice && <p className="mt-2 text-sm text-wrong">{props.notice}</p>}
       </div>
-      <label className="flex flex-col gap-1.5 text-sm font-medium text-muted">
-        Topic (optional)
-        <input
-          value={props.topic}
-          onChange={(e) => {
-            props.onTopicChange(e.target.value)
-          }}
-          maxLength={200}
-          placeholder="e.g. travel, my job, movies"
-          className="field text-base"
+      <fieldset className="grid grid-cols-2 gap-2">
+        <legend className="sr-only">Kind of call</legend>
+        {MODES.map((m) => {
+          const checked = m.mode === props.mode
+          return (
+            <label
+              key={m.mode}
+              className={`cursor-pointer rounded-2xl border p-3 transition-colors has-focus-visible:outline-3 has-focus-visible:outline-speaking ${
+                checked ? 'border-primary bg-primary-soft/60' : 'border-line bg-surface'
+              }`}
+            >
+              <input
+                type="radio"
+                name="mode"
+                value={m.mode}
+                checked={checked}
+                onChange={() => {
+                  props.onModeChange(m.mode)
+                }}
+                className="sr-only"
+              />
+              <span className="block font-semibold">{m.title}</span>
+              <span className="block text-sm text-muted">{m.text}</span>
+            </label>
+          )
+        })}
+      </fieldset>
+      {roleplay ? (
+        <ScenarioPicker
+          scenarios={props.scenarios}
+          selected={props.scenarioId}
+          onSelect={props.onScenarioChange}
         />
-      </label>
-      <button type="submit" className="btn btn-accent py-3.5 text-lg">
-        <PhoneIcon /> Start call
-      </button>
-      <p className="text-center text-xs text-muted">
-        On a computer, use headphones: from its speakers, Aria can hear herself and stop talking.
-        Phones cancel the echo.
-      </p>
+      ) : (
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-muted">
+          Topic (optional)
+          <input
+            value={props.topic}
+            onChange={(e) => {
+              props.onTopicChange(e.target.value)
+            }}
+            maxLength={200}
+            placeholder="e.g. travel, my job, movies"
+            className="field text-base"
+          />
+        </label>
+      )}
+      {/* On a phone the button stays at the bottom of the panel, in thumb reach. */}
+      <div className="sticky -bottom-6 -mx-6 -mb-6 flex flex-col gap-3 bg-surface/95 px-6 pt-2 pb-6 backdrop-blur sm:-bottom-8 sm:-mx-8 sm:-mb-8 sm:px-8 sm:pb-8">
+        <button
+          type="submit"
+          disabled={roleplay && !props.scenarioId}
+          className="btn btn-accent py-3.5 text-lg"
+        >
+          <PhoneIcon /> {roleplay ? 'Start scene' : 'Start call'}
+        </button>
+        <p className="text-center text-xs text-muted">
+          On a computer, use headphones: from its speakers, Aria can hear herself and stop talking.
+          Phones cancel the echo.
+        </p>
+      </div>
     </form>
   )
 }

@@ -1,6 +1,6 @@
 import { Avatar } from '../avatar/Avatar'
-import { PhoneIcon, Sparkle } from '../design/icons'
-import type { Area, SessionSummary } from '../ws/protocol'
+import { CheckIcon, PhoneIcon, Sparkle } from '../design/icons'
+import type { Area, RoleplaySummary, SessionSummary } from '../ws/protocol'
 import { AREA_LABEL, skillLabel } from './skills'
 
 const AREAS: Area[] = ['grammar', 'vocabulary', 'fluency']
@@ -22,7 +22,7 @@ export function SummarizingPanel() {
 
 /** End-of-call summary: stats, what to work on (with an example), strengths. */
 export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => void }) {
-  const { stats, focus_areas: focus, strengths, errors_by_area: byArea } = props.summary
+  const { stats, focus_areas: focus, strengths, errors_by_area: byArea, roleplay } = props.summary
   const empty = stats.answers === 0
 
   return (
@@ -41,6 +41,8 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
           </p>
         </div>
       </div>
+
+      {roleplay && <SceneSummary scene={roleplay} />}
 
       {!empty && (
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="summary-stats">
@@ -110,6 +112,56 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
         </button>
       </div>
     </section>
+  )
+}
+
+/** Roleplay: the goals met and pending, and useful phrases to try next time. */
+function SceneSummary({ scene }: { scene: RoleplaySummary }) {
+  const met = scene.goals.filter((g) => g.met).length
+  return (
+    <div data-testid="scene-summary">
+      <h3 className="heading mb-1 text-lg">
+        {scene.complete ? 'Scene complete' : 'Scene goals'}{' '}
+        <span className="text-sm font-normal text-muted">
+          · {met}/{scene.goals.length}
+        </span>
+      </h3>
+      <p className="mb-2 text-sm text-muted" lang="es">
+        {scene.title_es}
+      </p>
+      <ul className="space-y-1.5" lang="es">
+        {scene.goals.map((g) => (
+          <li key={g.id} className="flex items-start gap-2 text-sm">
+            <span
+              className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full ${
+                g.met ? 'bg-fixed text-on-primary' : 'border border-line bg-surface'
+              }`}
+            >
+              {g.met && <CheckIcon className="h-3.5 w-3.5" />}
+            </span>
+            <span>
+              {g.es}
+              <span className="sr-only">{g.met ? ' (done)' : ' (pending)'}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {scene.phrases.length > 0 && (
+        <>
+          <h4 className="mt-4 mb-2 font-semibold">Phrases to try next time</h4>
+          <ul className="space-y-2">
+            {scene.phrases.map((p) => (
+              <li key={p.en} className="rounded-2xl bg-surface-soft px-3 py-2">
+                <p className="font-semibold">“{p.en}”</p>
+                <p className="text-sm text-muted" lang="es">
+                  {p.es}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   )
 }
 

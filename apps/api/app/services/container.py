@@ -27,6 +27,8 @@ class Container:
     persona: Persona
     # Same provider and model as background_llm, recorded as "analyzer".
     analyzer_llm: LLMClient | None = None
+    # Same again, recorded as "goals": the roleplay goal tracker.
+    goals_llm: LLMClient | None = None
     # None when the setting is "none": voice turns are refused, text still works.
     stt: STTProvider | None = None
     tts: TTSProvider | None = None
@@ -144,6 +146,16 @@ def build_container(
         )
         if s.analysis_enabled
         else None,
+        goals_llm=client(
+            "goals",
+            s.analyzer_provider,
+            s.analyzer_model,
+            s.analyzer_base_url,
+            s.analyzer_api_key,
+            temperature=0,
+            max_tokens=s.analyzer_max_tokens,
+            reasoning_effort=s.analyzer_reasoning_effort,
+        ),
         persona=Persona(s.character_name, s.character_persona),
         stt=stt,
         tts=tts,

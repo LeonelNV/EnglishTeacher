@@ -1,0 +1,39 @@
+id: airport_checkin
+title_es: Documentar en el aeropuerto
+title_en: Checking in at the airport
+level: B1
+aria_role: "An airline check-in agent at Dallas airport"
+user_role: "A passenger checking in for a flight to New York"
+user_role_es: "Eres un pasajero que va a documentar su vuelo a Nueva York."
+setting: "Early morning at the airline counter, the flight leaves in two hours"
+opening_line: "[happy] Good morning! [curious] Where are you flying to today?"
+goals:
+  - id: say_destination
+    es: Di a dónde vas y entrega tu pasaporte
+    en: Say where they are flying and hand over their passport or ID
+    phrases:
+      - en: "I'm flying to New York. Here's my passport."
+        es: "Voy a Nueva York. Aquí está mi pasaporte."
+  - id: check_bag
+    es: Documenta una maleta
+    en: Check a bag
+    phrases:
+      - en: "I'd like to check this bag."
+        es: "Quisiera documentar esta maleta."
+  - id: choose_seat
+    es: Pide un asiento de ventana o de pasillo
+    en: Ask for a window or an aisle seat
+    phrases:
+      - en: "Could I have a window seat, please?"
+        es: "¿Me puede dar un asiento de ventana, por favor?"
+  - id: ask_gate
+    es: Pregunta la puerta o la hora de abordaje
+    en: Ask about the gate or the boarding time
+    phrases:
+      - en: "What time does boarding start?"
+        es: "¿A qué hora empieza el abordaje?"
+      - en: "Which gate is it?"
+        es: "¿Qué puerta es?"
+twists:
+  - "The bag is two kilos over the weight limit, so there is an extra fee"
+  - "The flight is delayed by one hour"

@@ -36,10 +36,23 @@ function pausesWhenHidden(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
 }
 
+/** What the learner chose on the start screen. */
+export type CallSetup = { mode: 'free'; topic: string } | { mode: 'roleplay'; scenarioId: string }
+
+type StartFields = Pick<
+  Extract<ClientMessage, { type: 'session.start' }>,
+  'mode' | 'topic' | 'scenario_id'
+>
+
+function startFields(setup: CallSetup): StartFields {
+  if (setup.mode === 'roleplay') return { mode: 'roleplay', scenario_id: setup.scenarioId }
+  return setup.topic ? { mode: 'free', topic: setup.topic } : { mode: 'free' }
+}
+
 export class VoiceCall {
   private readonly dispatch: (action: CallAction) => void
   private readonly getState: () => CallState
-  private readonly topic: string
+  private readonly setup: CallSetup
   private readonly player: AudioPlayer
   private readonly wakeLock = new ScreenWakeLock()
   private client: SessionClient | null = null
@@ -76,10 +89,10 @@ export class VoiceCall {
    * user gesture. The call connects once the microphone is settled, so the permission
    * prompt never covers Aria's greeting.
    */
-  constructor(dispatch: (action: CallAction) => void, getState: () => CallState, topic: string) {
+  constructor(dispatch: (action: CallAction) => void, getState: () => CallState, setup: CallSetup) {
     this.dispatch = dispatch
     this.getState = getState
-    this.topic = topic
+    this.setup = setup
     this.player = new AudioPlayer()
     this.player.unlock()
     this.player.onStart = (turnId, idx) => {
@@ -222,7 +235,8 @@ export class VoiceCall {
       const start: ClientMessage = {
         type: 'session.start',
         origin: appOrigin(window.location.hostname),
-        ...(this.topic && this.sessionId === null ? { topic: this.topic } : {}),
+        // A resumed call keeps its mode, topic and scene (stored on the server).
+        ...(this.sessionId === null ? startFields(this.setup) : {}),
         ...(isTestRun() ? { test: true } : {}),
         ...(this.endOnOpen ? { reply: false } : {}),
       }

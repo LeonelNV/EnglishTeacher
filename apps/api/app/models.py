@@ -29,6 +29,13 @@ class Session(SQLModel, table=True):
     # `history_summarized_upto`: how many history entries the summary covers.
     history_summary: str | None = None
     history_summarized_upto: int = 0
+    # "free" or "roleplay" (PLAN_V2.md, section 5); `scenario_id` for a roleplay.
+    mode: str = "free"
+    scenario_id: str | None = None
+    # Roleplay progress, so a resumed call keeps it: the goals met (comma-separated
+    # ids, in the order they were met) and whether Aria already brought in a twist.
+    goals_met: str = ""
+    twist_used: bool = False
 
 
 class Turn(SQLModel, table=True):

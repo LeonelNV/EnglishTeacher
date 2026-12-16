@@ -1,0 +1,39 @@
+id: restaurant
+title_es: Pedir comida en un restaurante
+title_en: Ordering at a restaurant
+level: A2
+aria_role: "A friendly waitress at a casual diner in Chicago"
+user_role: "A customer having dinner alone"
+user_role_es: "Eres un cliente que va a cenar solo."
+setting: "Friday night, the diner is busy and noisy"
+opening_line: "[happy] Hi there, welcome in! [curious] Can I start you off with something to drink?"
+goals:
+  - id: order_drink
+    es: Pide una bebida
+    en: Order something to drink
+    phrases:
+      - en: "Can I get a lemonade, please?"
+        es: "¿Me da una limonada, por favor?"
+  - id: ask_ingredient
+    es: Pregunta qué lleva un platillo
+    en: Ask what is in one of the dishes
+    phrases:
+      - en: "What comes with the burger?"
+        es: "¿Con qué viene la hamburguesa?"
+      - en: "Does it have any onion in it?"
+        es: "¿Tiene cebolla?"
+  - id: order_main
+    es: Pide un platillo principal
+    en: Order a main dish
+    phrases:
+      - en: "I'll have the chicken sandwich, please."
+        es: "Voy a querer el sándwich de pollo, por favor."
+  - id: ask_bill
+    es: Pide la cuenta
+    en: Ask for the check
+    phrases:
+      - en: "Could I get the check, please?"
+        es: "¿Me trae la cuenta, por favor?"
+twists:
+  - "The dish the customer wants is sold out tonight"
+  - "The kitchen is running late and the food will take twenty more minutes"

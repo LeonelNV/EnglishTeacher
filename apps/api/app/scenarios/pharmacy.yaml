@@ -1,0 +1,39 @@
+id: pharmacy
+title_es: Pedir algo en la farmacia
+title_en: At the pharmacy
+level: B1
+aria_role: "A pharmacist at a drugstore in Toronto"
+user_role: "A tourist who has had a cold for two days"
+user_role_es: "Eres un turista que lleva dos días con gripa."
+setting: "A quiet evening at the drugstore counter"
+opening_line: "[neutral] Hi, how can I help you today?"
+goals:
+  - id: describe_symptoms
+    es: Describe tus síntomas
+    en: Describe their symptoms
+    phrases:
+      - en: "I have a sore throat and a runny nose."
+        es: "Me duele la garganta y tengo escurrimiento nasal."
+      - en: "I've had a cold for two days."
+        es: "Llevo dos días con gripa."
+  - id: ask_medicine
+    es: Pregunta qué te recomienda tomar
+    en: Ask what they should take
+    phrases:
+      - en: "What would you recommend?"
+        es: "¿Qué me recomienda?"
+  - id: ask_dosage
+    es: Pregunta cada cuánto se toma
+    en: Ask how often or how much to take
+    phrases:
+      - en: "How often should I take it?"
+        es: "¿Cada cuánto me lo tengo que tomar?"
+  - id: ask_side_effects
+    es: Pregunta si da sueño o tiene efectos secundarios
+    en: Ask if it makes you sleepy or has side effects
+    phrases:
+      - en: "Does it make you sleepy?"
+        es: "¿Da sueño?"
+twists:
+  - "The stronger medicine needs a prescription, so the pharmacist suggests a milder one"
+  - "The pharmacist asks if the customer is allergic to anything"

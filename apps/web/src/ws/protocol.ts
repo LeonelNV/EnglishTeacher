@@ -8,10 +8,16 @@ import { isEmotion, type Emotion } from '../avatar/emotions'
 /** Where the browser opened the app (latency by origin on the metrics page). */
 export type AppOrigin = 'pc' | 'lan' | 'tailnet' | 'other'
 
+/** Free talk about a topic, or a roleplay scene (PLAN_V2.md, sections 5 and 7). */
+export type CallMode = 'free' | 'roleplay'
+
 export type ClientMessage =
   | {
       type: 'session.start'
+      mode?: CallMode
       topic?: string
+      /** The roleplay scene (mode 'roleplay'). */
+      scenario_id?: string
       test?: boolean
       origin?: AppOrigin
       /** False: continue a paused call without Aria speaking (to hang up). */
@@ -79,8 +85,26 @@ export interface AnalysisResult {
   fluency: FluencyStats | null
 }
 
+/** A useful phrase of a roleplay scene, with its Spanish translation. */
+export interface Phrase {
+  en: string
+  es: string
+}
+
+/** The roleplay part of the call summary. */
+export interface RoleplaySummary {
+  scenario_id: string
+  title_es: string
+  complete: boolean
+  goals: { id: string; es: string; met: boolean }[]
+  /** The scene's useful phrases the learner never said. */
+  phrases: Phrase[]
+}
+
 export interface SessionSummary {
   type: 'session.summary'
+  /** Roleplay calls only. */
+  roleplay?: RoleplaySummary
   strengths: { skill: string; area: Area | ''; count: number }[]
   focus_areas: {
     skill: string
@@ -102,7 +126,14 @@ export interface SessionSummary {
 
 export type ServerMessage =
   /** `resumed`: the socket continues an earlier call (opened with ?resume=). */
-  | { type: 'session.ready'; session_id: string; resumed?: boolean; audio: AudioCapabilities }
+  | {
+      type: 'session.ready'
+      session_id: string
+      resumed?: boolean
+      audio: AudioCapabilities
+      /** Roleplay: seconds of silence after Aria's turn before a hint shows (0: never). */
+      roleplay?: { hint_after_s: number }
+    }
   /** turn_id is null (and text empty) when the audio had no intelligible speech. */
   | { type: 'transcript.user'; turn_id: number | null; text: string }
   | { type: 'tutor.sentence'; turn_id: number; idx: number; text: string; emotion: Emotion }
@@ -112,6 +143,8 @@ export type ServerMessage =
   /** Network round trip: answer with a pong right away. */
   | { type: 'ping'; id: number }
   | AnalysisResult
+  /** Roleplay: the goals met so far (ids, in order) after each learner answer. */
+  | { type: 'goals.update'; met: string[]; complete: boolean }
   /** Sent after session.end, before the server closes the connection. */
   | SessionSummary
 
@@ -124,6 +157,7 @@ const SERVER_TYPES = new Set<string>([
   'analysis.result',
   'session.summary',
   'ping',
+  'goals.update',
 ])
 
 /** Parses a text frame from the server; returns null if it is not a known message. */
@@ -149,6 +183,10 @@ export function parseServerMessage(raw: string): ServerMessage | null {
   if (msg.type === 'session.summary') {
     const ok = Array.isArray(msg.strengths) && Array.isArray(msg.focus_areas)
     return ok && typeof msg.stats === 'object' ? msg : null
+  }
+  if (msg.type === 'goals.update') {
+    const complete = (data as { complete?: unknown }).complete === true
+    return Array.isArray(msg.met) ? { ...msg, complete } : null
   }
   if (msg.type === 'tutor.sentence' && !isEmotion(msg.emotion)) {
     return { ...msg, emotion: 'neutral' }
