@@ -52,6 +52,19 @@ export class AudioPlayer {
     this.analyser.connect(this.ctx.destination)
   }
 
+  /**
+   * iOS plays Web Audio only after a user gesture, and suspends it in the background.
+   * Call from the click that starts or continues the call: resumes the context and
+   * plays a silent sample, which unlocks the audio on iOS.
+   */
+  unlock(): void {
+    void this.ctx.resume().catch(() => undefined)
+    const source = this.ctx.createBufferSource()
+    source.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate)
+    source.connect(this.ctx.destination)
+    source.start()
+  }
+
   /** Loudness of the audio playing now, 0 (silence) to 1 (very loud speech). */
   level(): number {
     if (!this.current) return 0

@@ -212,3 +212,63 @@ describe('analysis and summary', () => {
     expect(state.summary).toBeNull()
   })
 })
+
+describe('paused and resumed calls', () => {
+  const inCall = (): CallState =>
+    run([
+      { type: 'call.connecting' },
+      server({ type: 'session.ready', session_id: 's1', audio: AUDIO }),
+      server({ type: 'tutor.sentence', turn_id: 0, idx: 0, text: 'Hey!', emotion: 'happy' }),
+      { type: 'audio.started', turnId: 0, idx: 0 },
+    ])
+
+  it('pausing stops everything in flight but keeps the conversation', () => {
+    const state = run([{ type: 'call.paused', reason: 'background' }], inCall())
+    expect(state.status).toBe('paused')
+    expect(state.pauseReason).toBe('background')
+    expect(state.tutorAudio).toBeNull()
+    expect(state.waitingForTutor).toBe(false)
+    expect(state.entries).toHaveLength(1)
+    expect(state.entries[0]).toMatchObject({ kind: 'tutor', done: true })
+    expect(state.sessionId).toBe('s1')
+  })
+
+  it('reconnects, then continues the same call', () => {
+    const dropped = run([{ type: 'call.reconnecting', attempt: 2 }], inCall())
+    expect(dropped.status).toBe('reconnecting')
+    expect(dropped.reconnectAttempt).toBe(2)
+    const back = run(
+      [server({ type: 'session.ready', session_id: 's1', resumed: true, audio: AUDIO })],
+      dropped,
+    )
+    expect(back.status).toBe('active')
+    expect(back.reconnectAttempt).toBe(0)
+    expect(back.waitingForTutor).toBe(true) // Aria welcomes the learner back
+    expect(back.entries).toHaveLength(1)
+  })
+
+  it('hanging up a paused call waits for the summary, not a new conversation', () => {
+    const state = run(
+      [
+        { type: 'call.paused', reason: 'network' },
+        { type: 'call.hanging_up' },
+        server({ type: 'session.ready', session_id: 's1', resumed: true, audio: AUDIO }),
+      ],
+      inCall(),
+    )
+    expect(state.status).toBe('summarizing')
+  })
+
+  it('a call that can no longer be resumed ends with a message', () => {
+    const state = run(
+      [
+        { type: 'call.paused', reason: 'background' },
+        { type: 'call.resume_failed', message: 'x' },
+      ],
+      inCall(),
+    )
+    expect(state.status).toBe('ended')
+    expect(state.error).toBe('x')
+    expect(state.summary).toBeNull()
+  })
+})

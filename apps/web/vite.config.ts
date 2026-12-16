@@ -1,4 +1,5 @@
-import { createReadStream, existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 
 import tailwindcss from '@tailwindcss/vite'
@@ -8,6 +9,19 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vitest/config'
 
 const apiTarget = process.env.API_URL ?? 'http://localhost:8000'
+
+/**
+ * Name of the phone's cache for the VAD files, from their content: a new version of
+ * the model or onnxruntime gets a new cache (the app deletes the old one, see main.tsx).
+ */
+function vadCacheName(): string {
+  const dir = join(import.meta.dirname, 'public', 'vad')
+  if (!existsSync(dir)) return 'vad-dev'
+  const hash = createHash('sha256')
+  for (const name of readdirSync(dir).sort()) hash.update(readFileSync(join(dir, name)))
+  return `vad-${hash.digest('hex').slice(0, 12)}`
+}
+const VAD_CACHE = vadCacheName()
 
 const VAD_MIME: Record<string, string> = {
   '.mjs': 'text/javascript',
@@ -41,9 +55,11 @@ function serveVadAssets(): Plugin {
 }
 
 /**
- * Installable app (PLAN_V2.md, section 4.1). The service worker precaches only the app
- * shell: HTML, JS, CSS, fonts, icons and the avatar. Never /api or /ws (live data), nor
- * /vad (17 MB of speech model, fetched when a call starts and cached by nginx headers).
+ * Installable app (PLAN_V2.md, section 4.1). The service worker precaches the app shell:
+ * HTML, JS, CSS, fonts, icons and the avatar. Never /api or /ws (live data).
+ * The VAD files (/vad, 17 MB; ~6 MB gzipped) are not precached, so installing the app
+ * stays light, but kept once the first call fetched them: without that, the phone
+ * downloaded them again on every call.
  * It never reloads the page by itself: a new version takes over on the next visit, so
  * an update can't cut a call.
  */
@@ -80,11 +96,19 @@ const pwa = VitePWA({
     navigateFallback: '/index.html',
     navigateFallbackDenylist: [/^\/api\//, /^\/ws\//, /^\/vad\//],
     cleanupOutdatedCaches: true,
+    runtimeCaching: [
+      {
+        urlPattern: ({ url }) => url.pathname.startsWith('/vad/'),
+        handler: 'CacheFirst',
+        options: { cacheName: VAD_CACHE, cacheableResponse: { statuses: [200] } },
+      },
+    ],
   },
 })
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), serveVadAssets(), pwa],
+  define: { __VAD_CACHE__: JSON.stringify(VAD_CACHE) },
   server: {
     // Same-origin in dev too: the browser talks to Vite, Vite forwards to FastAPI.
     proxy: {

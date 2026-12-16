@@ -51,6 +51,41 @@ def latency_stats(rows: Sequence[TurnMetrics]) -> list[dict[str, Any]]:
     return stats
 
 
+# Where the browser opened the app (Session.origin), in display order. Sessions from
+# before v2 have none: "unknown".
+ORIGINS = ("pc", "lan", "tailnet", "other", "unknown")
+
+
+def latency_by_origin(
+    sessions: Sequence[Session], by_session: dict[str, list[TurnMetrics]]
+) -> list[dict[str, Any]]:
+    """End-to-end latency per origin (PC, local network, Tailscale): what the browser
+    measured (includes the network) and what the server measured (doesn't), plus the
+    median network round trip of those calls."""
+    groups: dict[str, list[Session]] = defaultdict(list)
+    for s in sessions:
+        groups[s.origin or "unknown"].append(s)
+    rows = []
+    for origin in sorted(groups, key=lambda o: ORIGINS.index(o) if o in ORIGINS else len(ORIGINS)):
+        group = groups[origin]
+        turns = [r for s in group for r in by_session.get(s.id, [])]
+        client = [v for r in turns if (v := r.client_end_to_audio_ms) is not None]
+        server = [v for r in turns if (v := r.end_to_first_audio_ms) is not None]
+        rtts = [s.rtt_ms for s in group if s.rtt_ms is not None]
+        rows.append(
+            {
+                "origin": origin,
+                "sessions": len(group),
+                "turns": len(client),
+                "client_p50": _rounded(percentile(client, 50)),
+                "client_p95": _rounded(percentile(client, 95)),
+                "server_p50": _rounded(percentile(server, 50)),
+                "rtt_p50": _rounded(percentile(rtts, 50)),
+            }
+        )
+    return rows
+
+
 def llm_usage(calls: Sequence[LLMCall]) -> list[dict[str, Any]]:
     """Calls per purpose (tutor, analyzer, ...): count, errors, p50 time and cost."""
     by_purpose: dict[str, list[LLMCall]] = defaultdict(list)
@@ -98,6 +133,8 @@ def metrics_view(
                 "started_at": s.started_at.isoformat(),
                 "topic": s.topic,
                 "test": s.is_test,
+                "origin": s.origin,
+                "rtt_ms": _rounded(s.rtt_ms),
                 "turns": len(rows),
                 "end_to_first_audio_p50": _rounded(percentile(server, 50)),
                 "client_end_to_audio_p50": _rounded(percentile(client, 50)),
@@ -108,6 +145,7 @@ def metrics_view(
         "sessions": len(sessions),
         "turns": len(turn_metrics),
         "latency": latency_stats([row for _, row in turn_metrics]),
+        "by_origin": latency_by_origin(sessions, by_session),
         "per_session": per_session,
         "llm": llm_usage(calls),
     }

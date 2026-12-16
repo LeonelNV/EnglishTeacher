@@ -11,7 +11,7 @@ from sqlmodel import Session as DBSession
 from app.main import create_app
 from app.models import ErrorRecord, FluencyRecord, LLMCall, Session, TurnMetrics
 from app.services.container import Container, build_container
-from app.services.metrics import latency_stats, llm_usage, percentile
+from app.services.metrics import latency_by_origin, latency_stats, llm_usage, percentile
 from app.services.profile import RECENT_ERRORS
 from tests.fakes import FakeProvider, make_settings
 
@@ -42,6 +42,28 @@ def test_latency_stats_skip_stages_a_turn_did_not_measure() -> None:
         "p50": None,
         "p95": None,
     }
+
+
+def test_latency_by_origin_groups_sessions_and_keeps_display_order() -> None:
+    sessions = [
+        Session(id="t1", origin="tailnet", rtt_ms=80),
+        Session(id="p1", origin="pc", rtt_ms=2),
+        Session(id="t2", origin="tailnet", rtt_ms=120),
+        Session(id="old"),  # before v2: no origin
+    ]
+    by_session = {
+        "t1": [TurnMetrics(turn_id=1, client_end_to_audio_ms=1800, end_to_first_audio_ms=1500)],
+        "t2": [TurnMetrics(turn_id=2, client_end_to_audio_ms=2200, end_to_first_audio_ms=1600)],
+        "p1": [TurnMetrics(turn_id=3, client_end_to_audio_ms=1500, end_to_first_audio_ms=1450)],
+        "old": [TurnMetrics(turn_id=4, end_to_first_audio_ms=1400)],
+    }
+    rows = latency_by_origin(sessions, by_session)
+    assert [r["origin"] for r in rows] == ["pc", "tailnet", "unknown"]
+    tailnet = rows[1]
+    assert tailnet["sessions"] == 2 and tailnet["turns"] == 2
+    assert tailnet["client_p50"] == 2000.0 and tailnet["server_p50"] == 1550.0
+    assert tailnet["rtt_p50"] == 100.0
+    assert rows[2]["turns"] == 0 and rows[2]["client_p50"] is None
 
 
 def call(
@@ -214,6 +236,8 @@ def test_metrics_cover_the_last_n_calls(client: TestClient, container: Container
         "started_at": body["per_session"][0]["started_at"],
         "topic": "t2",
         "test": False,
+        "origin": None,
+        "rtt_ms": None,
         "turns": 2,
         "end_to_first_audio_p50": 4500.0,
         "client_end_to_audio_p50": None,

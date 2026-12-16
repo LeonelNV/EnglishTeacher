@@ -89,8 +89,13 @@ export function CallPage() {
     void callRef.current?.setMuted(next)
   }
 
+  function continueCall() {
+    callRef.current?.continueCall()
+  }
+
   const phase = callPhase(state)
-  const inCall = state.status === 'active' || state.status === 'connecting'
+  const inCall = ['active', 'connecting', 'reconnecting', 'paused'].includes(state.status)
+  const reconnecting = state.status === 'reconnecting'
   const voiceIn = state.audio?.input ?? false
   const feedback = feedbackByTurn(state)
 
@@ -107,7 +112,7 @@ export function CallPage() {
         </div>
         {inCall && (
           <div className="flex items-center gap-2">
-            {voiceIn && (
+            {voiceIn && state.status === 'active' && (
               <button
                 type="button"
                 onClick={toggleMute}
@@ -140,28 +145,45 @@ export function CallPage() {
       ) : state.status === 'idle' || state.status === 'ended' ? (
         <StartPanel
           ended={state.status === 'ended'}
+          notice={state.status === 'ended' ? state.error : null}
           topic={topic}
           onTopicChange={setTopic}
           onStart={startCall}
         />
       ) : (
         <>
-          <section className="flex flex-col items-center gap-4 py-3" aria-live="polite">
-            <div className="stage" data-state={phase}>
-              <Avatar
-                pose={avatarPose(state, nodding)}
-                level={audioLevel}
-                className="w-44 sm:w-60"
-              />
-            </div>
-            <span className="chip" data-state={phase} data-testid="call-phase">
-              <span className="chip-dot" />
-              {muted && phase === 'listening' ? 'Muted' : PHASE_LABEL[phase]}
-            </span>
-            {state.audio && !state.audio.input && (
-              <p className="text-sm text-muted">Voice input is off on the server: type below.</p>
-            )}
-          </section>
+          {state.status === 'paused' ? (
+            <PausedPanel
+              network={state.pauseReason === 'network'}
+              error={state.error}
+              onContinue={continueCall}
+            />
+          ) : (
+            <section className="flex flex-col items-center gap-4 py-3" aria-live="polite">
+              <div className="stage" data-state={reconnecting ? 'thinking' : phase}>
+                <Avatar
+                  pose={avatarPose(state, nodding)}
+                  level={audioLevel}
+                  className="w-44 sm:w-60"
+                />
+              </div>
+              <span
+                className="chip"
+                data-state={reconnecting ? 'thinking' : phase}
+                data-testid="call-phase"
+              >
+                <span className="chip-dot" />
+                {reconnecting
+                  ? 'Reconnecting…'
+                  : muted && phase === 'listening'
+                    ? 'Muted'
+                    : PHASE_LABEL[phase]}
+              </span>
+              {state.audio && !state.audio.input && (
+                <p className="text-sm text-muted">Voice input is off on the server: type below.</p>
+              )}
+            </section>
+          )}
 
           <div className="mb-2 flex justify-end gap-4 text-muted">
             <button
@@ -202,7 +224,7 @@ export function CallPage() {
             <div ref={listEndRef} />
           </section>
 
-          {state.error && (
+          {state.error && state.status !== 'paused' && (
             <div
               role="alert"
               className="appear mt-3 flex items-center justify-between rounded-2xl border border-note-line bg-note px-4 py-2 text-sm text-wrong"
@@ -262,8 +284,35 @@ function useNod(pauses: number): boolean {
   return pauses !== settled
 }
 
+/** A cut-off call: the conversation stays on screen and can be continued. */
+function PausedPanel(props: { network: boolean; error: string | null; onContinue: () => void }) {
+  return (
+    <section
+      aria-label="Call paused"
+      className="appear flex flex-col items-center gap-3 py-3 text-center"
+    >
+      <div className="stage" data-state="listening">
+        <Avatar pose="idle" className="w-36 sm:w-44" />
+      </div>
+      <div>
+        <h2 className="heading text-xl">Call paused</h2>
+        <p className="text-sm text-muted">
+          {props.network
+            ? 'The connection was lost. Check your network and continue where you left off.'
+            : 'Aria is waiting. Continue where you left off.'}
+        </p>
+        {props.error && <p className="mt-1 text-sm text-wrong">{props.error}</p>}
+      </div>
+      <button type="button" onClick={props.onContinue} className="btn btn-accent px-6 py-3 text-lg">
+        <PhoneIcon /> Continue call
+      </button>
+    </section>
+  )
+}
+
 function StartPanel(props: {
   ended: boolean
+  notice: string | null
   topic: string
   onTopicChange: (topic: string) => void
   onStart: (event: SubmitEvent<HTMLFormElement>) => void
@@ -281,6 +330,7 @@ function StartPanel(props: {
           {props.ended ? 'Call ended. Another one?' : 'Ready when you are'}
         </h2>
         <p className="text-muted">Talk with Aria about anything, in English.</p>
+        {props.notice && <p className="mt-2 text-sm text-wrong">{props.notice}</p>}
       </div>
       <label className="flex flex-col gap-1.5 text-sm font-medium text-muted">
         Topic (optional)
@@ -298,7 +348,8 @@ function StartPanel(props: {
         <PhoneIcon /> Start call
       </button>
       <p className="text-center text-xs text-muted">
-        Use headphones: from speakers, Aria can hear herself and stop talking.
+        On a computer, use headphones: from its speakers, Aria can hear herself and stop talking.
+        Phones cancel the echo.
       </p>
     </form>
   )

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ANALYSIS, SUMMARY } from '../analysis/fixtures'
-import { parseServerMessage, sessionUrl } from './protocol'
+import { appOrigin, parseServerMessage, sessionUrl } from './protocol'
 
 describe('parseServerMessage', () => {
   it('accepts known message types', () => {
@@ -60,5 +60,35 @@ describe('sessionUrl', () => {
     expect(sessionUrl({ protocol: 'https:', host: 'tutor.example' })).toBe(
       'wss://tutor.example/ws/session',
     )
+  })
+})
+
+describe('resume and network messages', () => {
+  it('adds the call to resume to the URL', () => {
+    expect(sessionUrl({ protocol: 'https:', host: 'pc.tail1.ts.net' }, 'abc123')).toBe(
+      'wss://pc.tail1.ts.net/ws/session?resume=abc123',
+    )
+  })
+
+  it('accepts ping and the resume fields', () => {
+    expect(parseServerMessage('{"type":"ping","id":3}')).toEqual({ type: 'ping', id: 3 })
+    expect(
+      parseServerMessage('{"type":"error","message":"no","code":"resume_failed"}'),
+    ).toMatchObject({ code: 'resume_failed' })
+  })
+})
+
+describe('appOrigin', () => {
+  it('tells this PC, the local network and Tailscale apart', () => {
+    expect(appOrigin('localhost')).toBe('pc')
+    expect(appOrigin('127.0.0.1')).toBe('pc')
+    expect(appOrigin('[::1]')).toBe('pc')
+    expect(appOrigin('192.168.1.40')).toBe('lan')
+    expect(appOrigin('10.0.0.5')).toBe('lan')
+    expect(appOrigin('172.20.3.1')).toBe('lan')
+    expect(appOrigin('172.40.3.1')).toBe('other')
+    expect(appOrigin('my-pc.local')).toBe('lan')
+    expect(appOrigin('Desktop-1.tail915184.TS.NET')).toBe('tailnet')
+    expect(appOrigin('tutor.example')).toBe('other')
   })
 })

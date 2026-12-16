@@ -18,6 +18,17 @@ class Session(SQLModel, table=True):
     # Benchmarks and end-to-end tests: analyzed like any call, but they never change
     # the learner's skill scores and the profile view leaves them out.
     is_test: bool = False
+    # Where the browser opened the app: "pc" (localhost), "lan" (a local IP),
+    # "tailnet" (Tailscale HTTPS name) or "other". None: sessions before v2.
+    origin: str | None = None
+    # Median WebSocket round trip measured with pings during the call (ms).
+    rtt_ms: float | None = None
+    # Learner answers analyzed so far (kept here so a resumed call counts them all).
+    answers: int = 0
+    # The tutor's rolling summary of older turns, so a resumed call keeps its memory.
+    # `history_summarized_upto`: how many history entries the summary covers.
+    history_summary: str | None = None
+    history_summarized_upto: int = 0
 
 
 class Turn(SQLModel, table=True):

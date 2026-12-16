@@ -89,6 +89,12 @@ class Settings(BaseSettings):
     # Conversation / profile
     history_turns: int = 12
     profile_alpha: float = 0.15
+    # A call cut off (phone locked, network lost) can be continued within this many
+    # seconds of the disconnect, with its history (PLAN_V2.md, section 4.3).
+    resume_window_s: float = 1800.0
+    # The server pings the browser this often during a call to measure the network
+    # round trip (metrics by origin). It also keeps idle connections alive. 0 = off.
+    ping_interval_s: float = 5.0
 
     # Infra
     database_url: str = "sqlite:///./data/tutor.db"

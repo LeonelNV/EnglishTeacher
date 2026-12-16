@@ -32,8 +32,16 @@ export interface AnswerFeedback {
   wellUsed: string[]
 }
 
-/** `summarizing`: hung up, waiting for the session summary (the mic and audio are off). */
-export type CallStatus = 'idle' | 'connecting' | 'active' | 'summarizing' | 'ended'
+/**
+ * `summarizing`: hung up, waiting for the session summary (the mic and audio are off).
+ * `paused`: cut off (app in the background, or reconnecting failed); it can be continued.
+ * `reconnecting`: the connection dropped and the app is trying again by itself.
+ */
+export type CallStatus =
+  'idle' | 'connecting' | 'active' | 'reconnecting' | 'paused' | 'summarizing' | 'ended'
+
+/** Why a call is paused: the app went to the background, or the network was lost. */
+export type PauseReason = 'background' | 'network'
 
 /** What the call screen's status pill shows (the avatar's pose: avatar/avatarPose.ts). */
 export type CallPhase = 'listening' | 'user_speaking' | 'thinking' | 'speaking'
@@ -60,12 +68,18 @@ export interface CallState {
   feedback: AnswerFeedback[]
   /** Arrives after hang-up; null if analysis is off or the call dropped. */
   summary: SessionSummary | null
+  pauseReason: PauseReason | null
+  /** Current automatic reconnection attempt (1, 2, …) while `reconnecting`. */
+  reconnectAttempt: number
 }
 
 export type CallAction =
   | { type: 'call.connecting' }
   | { type: 'call.closed' }
   | { type: 'call.hanging_up' }
+  | { type: 'call.paused'; reason: PauseReason }
+  | { type: 'call.reconnecting'; attempt: number }
+  | { type: 'call.resume_failed'; message: string }
   | { type: 'summary.dismissed' }
   | { type: 'user.sent' }
   | { type: 'vad.speech_start' }
@@ -93,6 +107,8 @@ export const initialCallState: CallState = {
   error: null,
   feedback: [],
   summary: null,
+  pauseReason: null,
+  reconnectAttempt: 0,
 }
 
 export function callPhase(state: CallState): CallPhase {
@@ -136,6 +152,18 @@ export function callReducer(state: CallState, action: CallAction): CallState {
         tutorAudio: null,
         error: null,
       }
+    case 'call.paused':
+      return { ...interrupted(state), status: 'paused', pauseReason: action.reason }
+    case 'call.reconnecting':
+      return { ...interrupted(state), status: 'reconnecting', reconnectAttempt: action.attempt }
+    case 'call.resume_failed':
+      return {
+        ...interrupted(state),
+        status: 'ended',
+        summary: null,
+        pauseReason: null,
+        error: action.message,
+      }
     case 'summary.dismissed':
       return { ...state, summary: null }
     case 'user.sent':
@@ -169,6 +197,18 @@ export function callReducer(state: CallState, action: CallAction): CallState {
   }
 }
 
+/** The call stopped mid-way: nothing is playing, pending or being said any more. */
+function interrupted(state: CallState): CallState {
+  return {
+    ...state,
+    waitingForTutor: false,
+    pendingSends: 0,
+    userSpeaking: false,
+    tutorAudio: null,
+    entries: state.entries.map((e) => (e.kind === 'tutor' && !e.done ? { ...e, done: true } : e)),
+  }
+}
+
 function applyBargeIn(state: CallState, turnId: number, playedIdx: number | null): CallState {
   const entries = state.entries.flatMap((e): ChatEntry[] => {
     if (e.kind !== 'tutor' || e.turnId !== turnId) return [e]
@@ -186,7 +226,19 @@ function applyBargeIn(state: CallState, turnId: number, playedIdx: number | null
 function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
   switch (msg.type) {
     case 'session.ready':
-      return { ...state, status: 'active', sessionId: msg.session_id, audio: msg.audio }
+      // Hanging up a paused call reconnects only to get the summary.
+      if (state.status === 'summarizing') return state
+      return {
+        ...state,
+        status: 'active',
+        sessionId: msg.session_id,
+        audio: msg.audio,
+        pauseReason: null,
+        reconnectAttempt: 0,
+        error: null,
+        // A resumed call: Aria speaks first (welcome back, or her answer).
+        waitingForTutor: msg.resumed ? true : state.waitingForTutor,
+      }
     case 'transcript.user': {
       const pendingSends = Math.max(0, state.pendingSends - 1)
       if (msg.turn_id === null) {
@@ -243,6 +295,8 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
     case 'session.summary': {
       return { ...state, summary: msg }
     }
+    case 'ping':
+      return state // answered by VoiceCall
     case 'error':
       if (state.status === 'summarizing') return state
       // A rejected message never gets a transcript; a failed reply still sends turn_end.

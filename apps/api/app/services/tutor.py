@@ -3,7 +3,7 @@ and keeps the conversation memory (recent turns verbatim + a rolling summary).""
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -18,6 +18,12 @@ log = logging.getLogger(__name__)
 
 CALL_STARTED = "[The call has started.]"
 CALL_CONTINUES = "[The call continues; earlier turns are summarized in your instructions.]"
+# A call that was cut off (phone locked, network lost) and continued: said once, not
+# kept in the history.
+CALL_RESUMED = (
+    "[The call was cut off for a moment and has just resumed. Welcome the learner back "
+    "in a few words and pick up the conversation where you left it.]"
+)
 NO_PROFILE = "No data yet: this is one of the first conversations. Just get to know the learner."
 # Summarize evicted turns in batches, so the background model isn't called every turn.
 SUMMARY_BATCH = 4
@@ -58,7 +64,10 @@ class Tutor:
         profile_summary: str | None = None,
         session_id: str | None = None,
         first_token_timeout: float = 0,
+        on_summary: Callable[[str, int], Awaitable[None]] | None = None,
     ) -> None:
+        """`on_summary(summary, upto)`: called after each rolling-summary update, so it
+        can be stored and a resumed call keeps its memory (see `restore`)."""
         self._llm = llm
         self._summarizer = summarizer
         self._persona = persona
@@ -67,6 +76,7 @@ class Tutor:
         self._profile_summary = profile_summary
         self._session_id = session_id
         self._first_token_timeout = first_token_timeout
+        self._on_summary = on_summary
         self.history: list[HistoryEntry] = []
         self.summary = ""
         self._summarized_upto = 0  # history[:_summarized_upto] is covered by `summary`
@@ -100,6 +110,30 @@ class Tutor:
         messages.extend({"role": e.role, "content": e.content} for e in window)
         return messages
 
+    def restore(
+        self, turns: Sequence[tuple[str, str]], summary: str | None, summarized_upto: int
+    ) -> None:
+        """Rebuilds the memory of a call that is being continued. `turns`: its stored
+        (role, text) turns in order. Stored replies have no emotion tags: each gets a
+        neutral one, so the history still shows the format.
+
+        A reply cut before the learner heard any of it is stored empty; the live
+        history had kept it (blank) only if the summary already covered it, so the
+        indexes the summary counts stay the same."""
+        self.history = []
+        for i, (role, text) in enumerate(turns):
+            if role not in ("user", "assistant"):
+                continue
+            if not text.strip():
+                if i < summarized_upto:
+                    self.history.append(HistoryEntry(role, ""))  # type: ignore[arg-type]
+                continue
+            content = text if role == "user" else f"[{Emotion.NEUTRAL.value}] {text}"
+            self.history.append(HistoryEntry(role, content))  # type: ignore[arg-type]
+        self.summary = summary or ""
+        self._summarized_upto = min(summarized_upto, len(self.history)) if summary else 0
+        self._maybe_summarize()
+
     # --- turns ------------------------------------------------------------
 
     def add_user_message(self, text: str) -> None:
@@ -120,7 +154,7 @@ class Tutor:
                 return
 
     async def respond(
-        self, user_text: str | None, ctx: CallContext | None = None
+        self, user_text: str | None, ctx: CallContext | None = None, note: str | None = None
     ) -> AsyncIterator[Sentence]:
         """Streams the tutor's sentences. `user_text=None` answers what is already in the
         history (or produces the opening greeting when it is empty).
@@ -131,10 +165,15 @@ class Tutor:
         EMPTY_REPLY_NUDGE, and a first attempt whose first token takes longer than
         `first_token_timeout` is retried as is (hosted models occasionally stall for
         10-20 s before answering). If nothing comes, Aria says FALLBACK_REPLY.
+
+        `note`: an app note for this reply only (e.g. CALL_RESUMED), sent as the last
+        user message and not kept in the history.
         """
         if user_text is not None:
             self.add_user_message(user_text)
         messages = self.build_messages()
+        if note is not None:
+            messages.append({"role": "user", "content": note})
         delivered: list[Sentence] = []
         try:
             for attempt in range(1 + EMPTY_REPLY_RETRIES):
@@ -208,6 +247,11 @@ class Tutor:
             self.summary = text.strip()
             self._summarized_upto = upto
             log.info("history summarized", extra={"upto": upto, "summary_chars": len(self.summary)})
+            if self._on_summary is not None:
+                try:
+                    await self._on_summary(self.summary, upto)
+                except Exception:
+                    log.exception("could not store the history summary")
 
     async def wait_for_summary(self) -> None:
         if self._summary_task:

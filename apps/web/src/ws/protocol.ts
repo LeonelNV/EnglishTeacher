@@ -5,8 +5,18 @@
 
 import { isEmotion, type Emotion } from '../avatar/emotions'
 
+/** Where the browser opened the app (latency by origin on the metrics page). */
+export type AppOrigin = 'pc' | 'lan' | 'tailnet' | 'other'
+
 export type ClientMessage =
-  | { type: 'session.start'; topic?: string; test?: boolean }
+  | {
+      type: 'session.start'
+      topic?: string
+      test?: boolean
+      origin?: AppOrigin
+      /** False: continue a paused call without Aria speaking (to hang up). */
+      reply?: boolean
+    }
   /** Typed text in place of speech. */
   | { type: 'user.text'; text: string }
   /**
@@ -19,6 +29,9 @@ export type ClientMessage =
   /** Latency the browser saw: its end-of-speech event to the reply's first sound. */
   | { type: 'client.metrics'; turn_id: number; end_to_audio_ms: number }
   | { type: 'session.end' }
+  /** The app went to the background: stop for now (resumable), dropping unheard audio. */
+  | { type: 'session.pause'; turn_id?: number; played_idx?: number | null }
+  | { type: 'pong'; id: number }
 
 export interface AudioCapabilities {
   /** The server transcribes speech (STT enabled). */
@@ -88,12 +101,16 @@ export interface SessionSummary {
 }
 
 export type ServerMessage =
-  | { type: 'session.ready'; session_id: string; audio: AudioCapabilities }
+  /** `resumed`: the socket continues an earlier call (opened with ?resume=). */
+  | { type: 'session.ready'; session_id: string; resumed?: boolean; audio: AudioCapabilities }
   /** turn_id is null (and text empty) when the audio had no intelligible speech. */
   | { type: 'transcript.user'; turn_id: number | null; text: string }
   | { type: 'tutor.sentence'; turn_id: number; idx: number; text: string; emotion: Emotion }
   | { type: 'tutor.turn_end'; turn_id: number }
-  | { type: 'error'; message: string }
+  /** `code` 'resume_failed': the call can't be continued (unknown or too old). */
+  | { type: 'error'; message: string; code?: string }
+  /** Network round trip: answer with a pong right away. */
+  | { type: 'ping'; id: number }
   | AnalysisResult
   /** Sent after session.end, before the server closes the connection. */
   | SessionSummary
@@ -106,6 +123,7 @@ const SERVER_TYPES = new Set<string>([
   'error',
   'analysis.result',
   'session.summary',
+  'ping',
 ])
 
 /** Parses a text frame from the server; returns null if it is not a known message. */
@@ -138,7 +156,31 @@ export function parseServerMessage(raw: string): ServerMessage | null {
   return msg
 }
 
-export function sessionUrl(loc: Pick<Location, 'protocol' | 'host'> = window.location): string {
+/** The session socket's URL; `resume`: the id of a cut-off call to continue. */
+export function sessionUrl(
+  loc: Pick<Location, 'protocol' | 'host'> = window.location,
+  resume?: string,
+): string {
   const scheme = loc.protocol === 'https:' ? 'wss' : 'ws'
-  return `${scheme}://${loc.host}/ws/session`
+  const query = resume ? `?resume=${encodeURIComponent(resume)}` : ''
+  return `${scheme}://${loc.host}/ws/session${query}`
+}
+
+/**
+ * Where the app was opened from: this PC, the local network (a private IP), or
+ * Tailscale (`*.ts.net`, a phone at home or away).
+ */
+export function appOrigin(hostname: string): AppOrigin {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === 'localhost' || host === '::1' || host.startsWith('127.')) return 'pc'
+  if (host.endsWith('.ts.net')) return 'tailnet'
+  if (
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    host.endsWith('.local')
+  ) {
+    return 'lan'
+  }
+  return 'other'
 }

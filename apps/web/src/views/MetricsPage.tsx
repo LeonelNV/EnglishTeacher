@@ -20,6 +20,19 @@ const STAGE_LABEL: Record<string, string> = {
 // The two end-to-end measures: what the learner actually waits.
 const END_TO_END = new Set(['end_to_first_audio_ms', 'client_end_to_audio_ms'])
 
+const ORIGIN_LABEL: Record<string, string> = {
+  pc: 'This PC',
+  lan: 'Local network',
+  tailnet: 'Tailscale',
+  other: 'Other',
+  unknown: 'Before v2',
+}
+
+function originLabel(origin: string | null | undefined): string {
+  const key = origin ?? 'unknown'
+  return key in ORIGIN_LABEL ? ORIGIN_LABEL[key] : key
+}
+
 const PURPOSE_LABEL: Record<string, string> = {
   tutor: 'Tutor (Aria)',
   analyzer: 'Error analysis',
@@ -95,11 +108,31 @@ export function MetricsView({ metrics }: { metrics: MetricsData }) {
         }))}
       />
 
+      {metrics.by_origin && metrics.by_origin.length > 0 && (
+        <Table
+          title="By where you called from"
+          note="You stop → Aria speaks, as the browser measured it (it includes the network) and as the server did (it doesn't). Network: median round trip between the browser and the server; on Tailscale it tells home from away."
+          head={['From', 'Calls', 'Answers', 'Browser p50', 'Browser p95', 'Server p50', 'Network']}
+          rows={metrics.by_origin.map((o) => ({
+            key: o.origin,
+            cells: [
+              originLabel(o.origin),
+              o.sessions,
+              o.turns,
+              formatMs(o.client_p50),
+              formatMs(o.client_p95),
+              formatMs(o.server_p50),
+              formatMs(o.rtt_p50),
+            ],
+          }))}
+        />
+      )}
+
       <Table
         title="Per call"
         note="Median wait from the end of your answer to Aria's first sound. Test: a benchmark or test run, left out of your profile."
-        head={['Call', 'Topic', 'Answers', 'Server p50', 'Browser p50', 'Cost']}
-        textColumns={2}
+        head={['Call', 'Topic', 'From', 'Answers', 'Server p50', 'Browser p50', 'Network', 'Cost']}
+        textColumns={3}
         rows={metrics.per_session.map((s) => ({
           key: s.session_id,
           cells: [
@@ -112,9 +145,11 @@ export function MetricsView({ metrics }: { metrics: MetricsData }) {
                 </span>
               )}
             </span>,
+            originLabel(s.origin),
             s.turns,
             formatMs(s.end_to_first_audio_p50),
             formatMs(s.client_end_to_audio_p50),
+            formatMs(s.rtt_ms ?? null),
             formatUsd(s.cost_usd),
           ],
         }))}

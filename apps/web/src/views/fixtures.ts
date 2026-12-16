@@ -68,6 +68,19 @@ export const METRICS: MetricsData = {
       end_to_first_audio_p50: 1748.8,
       client_end_to_audio_p50: null,
       cost_usd: 0.009558,
+      origin: 'tailnet',
+      rtt_ms: 84.2,
+    },
+  ],
+  by_origin: [
+    {
+      origin: 'tailnet',
+      sessions: 1,
+      turns: 10,
+      client_p50: 1950.5,
+      client_p95: 2400,
+      server_p50: 1748.8,
+      rtt_p50: 84.2,
     },
   ],
   llm: [

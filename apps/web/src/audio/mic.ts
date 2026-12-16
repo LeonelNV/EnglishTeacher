@@ -2,6 +2,8 @@
 
 import { MicVAD } from '@ricky0123/vad-web'
 
+import { isLive, requestMicrophone, setEnabled, stopStream } from './micStream'
+
 /**
  * Tuned for a conversation rather than dictation: the defaults wait 1.4 s of silence
  * before ending a turn. Learners pause a lot ("um", looking for a word), so 900 ms
@@ -32,12 +34,43 @@ export interface VoiceHandlers {
   onFrame: (speechProbability: number) => void
 }
 
-export async function startVoiceInput(handlers: VoiceHandlers): Promise<MicVAD> {
-  return MicVAD.new({
+/** The running microphone of a call. It owns the stream it was given. */
+export interface VoiceInput {
+  /** Mute: the track is disabled, not stopped, so unmuting asks for nothing. */
+  pause: () => Promise<void>
+  resume: () => Promise<void>
+  /** Stops the VAD and gives the microphone back. */
+  destroy: () => Promise<void>
+}
+
+/**
+ * Starts the VAD on a stream the call already has (see micStream.ts). If the system
+ * ended the track while muted, unmuting asks for a new one.
+ */
+export async function startVoiceInput(
+  handlers: VoiceHandlers,
+  stream: MediaStream,
+): Promise<VoiceInput> {
+  let current = stream
+  const vad = await MicVAD.new({
     model: 'v5',
     baseAssetPath: '/vad/',
     onnxWASMBasePath: '/vad/',
     ...VAD_SETTINGS,
+    getStream: () => Promise.resolve(current),
+    pauseStream: (paused) => {
+      setEnabled(paused, false)
+      return Promise.resolve()
+    },
+    resumeStream: async (paused) => {
+      if (isLive(paused)) {
+        setEnabled(paused, true)
+        return paused
+      }
+      stopStream(paused)
+      current = await requestMicrophone()
+      return current
+    },
     onSpeechStart: handlers.onSpeechMaybe,
     onSpeechRealStart: handlers.onSpeechStart,
     onVADMisfire: handlers.onMisfire,
@@ -47,4 +80,12 @@ export async function startVoiceInput(handlers: VoiceHandlers): Promise<MicVAD> 
     },
     startOnLoad: true,
   })
+  return {
+    pause: () => vad.pause(),
+    resume: () => vad.start(),
+    destroy: async () => {
+      await vad.destroy()
+      stopStream(current)
+    },
+  }
 }

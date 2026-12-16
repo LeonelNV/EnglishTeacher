@@ -317,4 +317,60 @@ Lo que se corrigió en el README a partir de la prueba: la sección *Without a G
 
 **Íconos.** `apps/web/scripts/make_icons.py` recorta cabeza y hombros de `idle.png` sobre un degradado lila opaco (iOS pinta de negro la transparencia): 180 px (`apple-touch-icon`), 192, 512 y una versión *maskable* de 512 con el retrato al 80 % para Android.
 
-**Pendiente de la prueba en el iPhone real:** instalar en la pantalla de inicio y una llamada de plática libre en casa (wifi) y con datos móviles.
+**Prueba en el iPhone 15 Pro** (2026-12-13):
+
+- *Wifi en casa.* Se instaló en la pantalla de inicio e hizo dos llamadas completas. Fin del turno → primer sonido en el navegador: 1.7–2.3 s, casi igual que en la PC. También funcionó **sin audífonos**: la cancelación de eco del iPhone basta.
+- *Datos móviles.* No funcionó por falta de señal (solo 3G): ninguna petición llegó a nginx, ni siquiera la del arranque de la app.
+- Los logs mostraron que el iPhone descargaba los 17 MB del VAD (el wasm sin comprimir) en **cada** llamada. Se corrigió en la fase 2a.
+
+## Fase 2a (llamadas que sobreviven al celular)
+
+**Qué cambió:**
+
+- *Pausa en segundo plano.* En el celular, al bloquear la pantalla o cambiar de app, la llamada se pausa: se recorta lo que Aria no alcanzó a decir, se apaga el micrófono y se cierra el socket. Al volver aparece *Continue call*.
+- *Reconexión.* Si se cae la red, la app reintenta sola durante unos 30 s ("Reconnecting…").
+- *Reanudar la misma sesión.* Con `?resume=`, la sesión sigue con su historial y su resumen acumulado. Detalle en [arquitectura.md](arquitectura.md).
+- *Pantalla y audio.* Wake lock durante la llamada, y el audio se desbloquea en el toque.
+- *Métricas por origen.* Origen y RTT por llamada, y en `/metrics` la latencia agrupada por origen.
+- *VAD.* Se sirve comprimido y queda en la caché del teléfono.
+
+**Descarga del VAD.**
+
+| | Antes | Ahora |
+|---|---|---|
+| Primera llamada | 17.1 MB | 5.7 MB (gzip) |
+| Llamadas siguientes | 17.1 MB cada una | 0 (caché del service worker) |
+
+**Prueba E2E** (Edge emulando un iPhone, por la URL de Tailscale, micrófono falso, `?test`):
+
+1. Llamada.
+2. App en segundo plano: aparece *Call paused*.
+3. *Continue call*: Aria dice "Welcome back!" y la conversación sigue.
+4. Reinicio de nginx a media llamada: aparece "Reconnecting…", vuelve en ~1 s y Aria contesta lo que quedó pendiente.
+5. Colgar: el resumen cuenta las respuestas de antes y después de los cortes.
+6. Segunda llamada: cero peticiones a `/vad/` llegan a nginx.
+
+Sin errores en consola.
+
+**Bug encontrado en la prueba.** Los análisis de una llamada reanudada se guardaban con el id provisional del socket nuevo, no con el de la llamada: el resumen contaba 1 respuesta de 2. Se corrigió y se agregó un test que falla sin el arreglo. La única fila afectada era de una llamada de prueba y se reasignó a mano.
+
+**Llamada de 10 minutos** (iPhone emulado por Tailscale, audio del aprendiz en bucle): 36 respuestas en un solo socket, sin reconexiones ni pausas y sin errores en consola. Fin del turno → primer sonido en el navegador: p50 **1678 ms** y p95 1967 ms (servidor: p50 1663 ms). RTT 1.8 ms, porque el navegador corre en la misma PC. Costo: $0.046.
+
+**Prueba en el iPhone real.** Pausa, *Continue call* y la caché del VAD funcionaron. Dos detalles:
+
+1. *Permiso del micrófono.* El aviso de iOS salía cuando Aria empezaba a saludar y tapaba lo que decía. La app pedía el micrófono después de `session.ready`, y *Mute* y *Continue call* lo volvían a pedir.
+2. *Palabras mal entendidas* ("indie rock" → "in Iraq", "Jaguares" → "Juarez"). Ver la medición de STT más abajo.
+
+**Arreglo del micrófono.** Se pide en el toque de *Start call*, antes de conectar, y se usa un solo stream en toda la llamada. *Mute* deshabilita la pista en lugar de soltarla. *Continue call* lo pide en su propio toque. Si se niega, la llamada sigue por texto. Detalle en [arquitectura.md](arquitectura.md).
+
+Prueba E2E con `getUserMedia` instrumentado (con un aviso que tarda 1.5 s):
+
+| Momento | Eventos |
+|---|---|
+| Durante el aviso | solo `getUserMedia`; el socket todavía no se abre |
+| Al saludar Aria | `getUserMedia` → permiso → socket |
+| Mute + Unmute | nada (ni aviso nuevo ni pista detenida) |
+| Pausa en segundo plano | se detiene la pista |
+| *Continue call* | `getUserMedia` → permiso → socket |
+| Colgar | se detiene la pista |
+| Permiso negado | socket sin micrófono, aviso "The microphone is not available…", y Aria contesta lo escrito |

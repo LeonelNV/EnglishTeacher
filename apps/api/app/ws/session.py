@@ -8,11 +8,17 @@ audio frame while the next one is still being generated.
 Barge-in: `user.speech_start` cancels the reply in progress (LLM and TTS). The
 client says which sentences it had already played; the rest is dropped from the
 history and the stored turn.
+
+Resume (PLAN_V2.md, section 4.3): a call cut off by `session.pause` (phone locked) or
+by a lost connection continues on a new socket opened with `?resume=<session_id>`,
+within RESUME_WINDOW_S: same session, history reloaded from the database. If the old
+socket is still open (a half-dead mobile connection), the new one takes over.
 """
 
 import asyncio
 import contextlib
 import logging
+import statistics
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -22,6 +28,7 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
+from starlette.types import Message
 
 from app.audio import MAX_TURN_BYTES, STT_SAMPLE_RATE, TTS_SAMPLE_RATE, pack_audio_frame
 from app.logging_config import session_id_var, turn_id_var
@@ -34,11 +41,13 @@ from app.services.llm_client import CallContext
 from app.services.profile import profile_summary, session_summary
 from app.services.sentence_parser import Sentence
 from app.services.turn_taking import looks_unfinished
-from app.services.tutor import Tutor
+from app.services.tutor import CALL_RESUMED, Tutor
 from app.ws.analysis import AnswerAnalysis, AnswerPart
 from app.ws.protocol import (
     ClientMetrics,
+    Pong,
     SessionEnd,
+    SessionPause,
     SessionStart,
     UserSpeechEnd,
     UserSpeechStart,
@@ -52,13 +61,26 @@ log = logging.getLogger(__name__)
 _MAX_STT_CONTEXT_CHARS = 600
 # Single-user app for now: every session belongs to the same learner profile.
 USER_ID = "local"
+# A resumed socket waits this long for the old one of the same call to shut down.
+TAKEOVER_TIMEOUT_S = 5.0
+# Close code for a socket replaced by a resumed one (application range 4000-4999).
+CLOSE_TAKEN_OVER = 4000
 
 
 @router.websocket("/ws/session")
 async def session_ws(ws: WebSocket) -> None:
     await ws.accept()
     container: Container = ws.app.state.container
-    await ConversationSession(ws, container).run()
+    live: dict[str, ConversationSession] | None = getattr(ws.app.state, "live_sessions", None)
+    if live is None:
+        live = ws.app.state.live_sessions = {}
+    resume = ws.query_params.get("resume") or None
+    await ConversationSession(ws, container, live, resume).run()
+
+
+def _utc(value: datetime) -> datetime:
+    """SQLite gives naive datetimes back: they were stored in UTC."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 def _running(task: asyncio.Task[None] | None) -> bool:
@@ -91,11 +113,28 @@ class Reply:
 
 
 class ConversationSession:
-    def __init__(self, ws: WebSocket, container: Container) -> None:
+    def __init__(
+        self,
+        ws: WebSocket,
+        container: Container,
+        live: dict[str, "ConversationSession"] | None = None,
+        resume: str | None = None,
+    ) -> None:
         self._ws = ws
         self._c = container
         self._send_lock = asyncio.Lock()
-        self.session_id = uuid.uuid4().hex
+        # A resumed call keeps its id: the analysis and the audio log below use it.
+        self.session_id = resume or uuid.uuid4().hex
+        # Live calls by session id (shared by all sockets): a resumed call takes over.
+        self._live: dict[str, ConversationSession] = live if live is not None else {}
+        self._resume_id = resume
+        self._resumed = False
+        self._stop_requested = asyncio.Event()  # a resumed socket replaces this one
+        self._stopped = asyncio.Event()  # set once `run` has shut down
+        # Network round trip: ping id -> send time, and the measured trips (ms).
+        self._pings: dict[int, float] = {}
+        self._rtts: list[float] = []
+        self._ping_task: asyncio.Task[None] | None = None
         self._tutor: Tutor | None = None
         self._next_turn = 0
         self._reply_task: asyncio.Task[None] | None = None
@@ -129,12 +168,22 @@ class ConversationSession:
         )
 
     async def run(self) -> None:
+        if self._resume_id is not None and not await self._take_over(self._resume_id):
+            await self._error("This call can't be continued anymore.", code="resume_failed")
+            with contextlib.suppress(Exception):
+                await self._ws.close()
+            self._stopped.set()
+            return
+        self._live[self.session_id] = self
         session_id_var.set(self.session_id)
-        log.info("ws connected")
+        log.info("ws connected", extra={"resumed": self._resumed})
+        if self._c.settings.ping_interval_s > 0:
+            self._ping_task = asyncio.create_task(self._ping_loop())
         await self._send(
             {
                 "type": "session.ready",
                 "session_id": self.session_id,
+                "resumed": self._resumed,
                 "audio": {
                     "input": self._c.stt is not None,
                     "output": self._c.tts is not None,
@@ -145,8 +194,8 @@ class ConversationSession:
         )
         try:
             while True:
-                message = await self._ws.receive()
-                if message["type"] == "websocket.disconnect":
+                message = await self._receive()
+                if message is None or message["type"] == "websocket.disconnect":
                     break
                 if (text := message.get("text")) is not None:
                     if not await self._handle_text(text):
@@ -158,6 +207,71 @@ class ConversationSession:
         finally:
             await self._shutdown()
             log.info("ws disconnected")
+            self._stopped.set()
+
+    async def _take_over(self, session_id: str) -> bool:
+        """Prepares to continue `session_id`: stops its old socket if still open, then
+        checks it can be resumed. False: unknown, or cut off too long ago."""
+        old = self._live.get(session_id)
+        if old is not None:
+            log.info("resumed call takes over its old socket", extra={"session_id": session_id})
+            await old.stop(TAKEOVER_TIMEOUT_S)
+        row = await asyncio.to_thread(self._c.store.get_session, session_id)
+        if row is None:
+            return False
+        if row.ended_at is not None:
+            idle = (datetime.now(UTC) - _utc(row.ended_at)).total_seconds()
+            if idle > self._c.settings.resume_window_s:
+                log.info("too late to resume", extra={"session_id": session_id, "idle_s": idle})
+                return False
+        turns = await asyncio.to_thread(self._c.store.turns, session_id)
+        self._next_turn = max((t.idx for t in turns), default=-1) + 1
+        self._resumed = True
+        return True
+
+    async def stop(self, wait_s: float) -> None:
+        """Closes this socket (a resumed one replaces it) and waits for its shutdown.
+        The client may be gone without closing, so this doesn't wait for its frames."""
+        self._stop_requested.set()
+        with contextlib.suppress(Exception):
+            await self._ws.close(code=CLOSE_TAKEN_OVER)
+        try:
+            await asyncio.wait_for(self._stopped.wait(), wait_s)
+        except TimeoutError:
+            log.warning("old socket did not shut down in time", extra={"wait_s": wait_s})
+
+    async def _receive(self) -> Message | None:
+        """The next frame from the client, or None once `stop` was called."""
+        receive = asyncio.ensure_future(self._ws.receive())
+        stop = asyncio.ensure_future(self._stop_requested.wait())
+        await asyncio.wait({receive, stop}, return_when=asyncio.FIRST_COMPLETED)
+        stop.cancel()
+        if receive.done():
+            return receive.result()
+        receive.cancel()
+        await asyncio.gather(receive, return_exceptions=True)
+        return None
+
+    async def _ping_loop(self) -> None:
+        """Measures the network round trip (and keeps an idle connection alive)."""
+        ping_id = 0
+        while True:
+            await asyncio.sleep(self._c.settings.ping_interval_s)
+            self._pings = {ping_id: time.perf_counter()}  # a lost ping is forgotten
+            try:
+                await self._send({"type": "ping", "id": ping_id})
+            except Exception:
+                return
+            ping_id += 1
+
+    def _pong(self, msg: Pong) -> None:
+        sent = self._pings.pop(msg.id, None)
+        if sent is not None:
+            self._rtts.append(_ms_since(sent))
+
+    def rtt_ms(self) -> float | None:
+        """Median network round trip of this connection."""
+        return round(statistics.median(self._rtts), 1) if self._rtts else None
 
     # --- incoming ---------------------------------------------------------
 
@@ -170,7 +284,9 @@ class ConversationSession:
             return True
 
         if isinstance(msg, SessionStart):
-            await self._start(msg.topic, test=msg.test)
+            await self._start(msg)
+        elif isinstance(msg, Pong):
+            self._pong(msg)
         elif isinstance(msg, UserText):
             await self._user_text(msg.text)
         elif isinstance(msg, UserSpeechStart):
@@ -184,16 +300,26 @@ class ConversationSession:
             await self._shutdown()  # persist before closing, so the client sees a final state
             await self._ws.close()
             return False
+        elif isinstance(msg, SessionPause):
+            await self._pause(msg)
+            return False
         return True
 
-    async def _start(self, topic: str | None, *, test: bool = False) -> None:
+    async def _start(self, msg: SessionStart) -> None:
         if self._tutor is not None:
             await self._error("session already started")
             return
-        await asyncio.to_thread(self._c.store.create_session, self.session_id, topic, test)
+        store = self._c.store
+        topic, test = msg.topic, msg.test
+        row = await asyncio.to_thread(store.get_session, self.session_id) if self._resumed else None
+        if row is not None:
+            topic, test = row.topic, row.is_test
+            await asyncio.to_thread(store.reopen_session, self.session_id)
+        else:
+            await asyncio.to_thread(store.create_session, self.session_id, topic, test, msg.origin)
         self._analysis.update_profile = not test
         s = self._c.settings
-        states = await asyncio.to_thread(self._c.store.skill_states, USER_ID)
+        states = await asyncio.to_thread(store.skill_states, USER_ID)
         profile = profile_summary(states)
         self._tutor = Tutor(
             llm=self._c.tutor_llm,
@@ -204,12 +330,43 @@ class ConversationSession:
             profile_summary=profile,
             session_id=self.session_id,
             first_token_timeout=s.tutor_first_token_timeout_s,
+            on_summary=self._store_history_summary,
         )
+        note: str | None = None
+        if row is not None:
+            turns = await asyncio.to_thread(store.turns, self.session_id)
+            self._tutor.restore(
+                [(t.role, t.text) for t in turns], row.history_summary, row.history_summarized_upto
+            )
+            # The learner's last answer was never replied to: answer it. Otherwise
+            # Aria welcomes them back.
+            last = self._tutor.history[-1].role if self._tutor.history else None
+            note = None if last == "user" else CALL_RESUMED
         log.info(
-            "session started",
+            "session resumed" if row is not None else "session started",
             extra={"topic": topic, "profile": profile is not None, "test": test},
         )
-        self._start_reply(TurnTiming())
+        if msg.reply:
+            self._start_reply(TurnTiming(), note)
+
+    async def _store_history_summary(self, summary: str, upto: int) -> None:
+        await asyncio.to_thread(self._c.store.set_history_summary, self.session_id, summary, upto)
+
+    async def _pause(self, msg: SessionPause) -> None:
+        """The app went to the background: drop what the learner didn't hear and stop
+        (the call can be resumed)."""
+        reply = self._replies.get(msg.turn_id) if msg.turn_id is not None else None
+        if reply is None and self._generating:
+            reply = self._current_reply
+        if reply is not None:
+            reply.heard = 0 if msg.played_idx is None else msg.played_idx + 1
+        await self._cancel_reply()
+        if reply is not None:
+            await self._apply_barge_in(reply)
+        log.info("call paused")
+        await self._shutdown()
+        with contextlib.suppress(Exception):
+            await self._ws.close()
 
     async def _user_text(self, text: str) -> None:
         if self._tutor is None:
@@ -427,12 +584,15 @@ class ConversationSession:
         self._hand_over_answer(None, self._last_reply_heard())
         await self._analysis.drain(self._c.settings.summary_wait_s)
         store = self._c.store
-        errors, observations, fluency = await asyncio.gather(
+        errors, observations, fluency, row = await asyncio.gather(
             asyncio.to_thread(store.session_errors, self.session_id),
             asyncio.to_thread(store.session_observations, self.session_id),
             asyncio.to_thread(store.session_fluency, self.session_id),
+            asyncio.to_thread(store.get_session, self.session_id),
         )
-        summary = session_summary(errors, observations, fluency, self._analysis.answers)
+        # Counted in the database: a resumed call includes the answers before the cut.
+        answers = row.answers if row is not None else self._analysis.answers
+        summary = session_summary(errors, observations, fluency, answers)
         await self._send({"type": "session.summary", **summary})
 
     async def _client_metrics(self, msg: ClientMetrics) -> None:
@@ -447,16 +607,16 @@ class ConversationSession:
 
     # --- tutor reply --------------------------------------------------------
 
-    def _start_reply(self, timing: TurnTiming) -> None:
+    def _start_reply(self, timing: TurnTiming, note: str | None = None) -> None:
         self._generating = True
         self._learner_since_reply.clear()
         idx = self._take_turn_idx()
         heard_before = self._last_reply_heard()
-        self._reply_task = asyncio.create_task(self._reply(Reply(idx), timing))
+        self._reply_task = asyncio.create_task(self._reply(Reply(idx), timing, note))
         # Analyzed once this reply is synthesized, with what Aria had said as context.
         self._hand_over_answer(self._reply_task, heard_before)
 
-    async def _reply(self, reply: Reply, timing: TurnTiming) -> None:
+    async def _reply(self, reply: Reply, timing: TurnTiming, note: str | None = None) -> None:
         assert self._tutor is not None
         idx = reply.idx
         self._replies[idx] = reply
@@ -471,7 +631,7 @@ class ConversationSession:
             else None
         )
         try:
-            async for sentence in self._tutor.respond(None, ctx):
+            async for sentence in self._tutor.respond(None, ctx, note):
                 if timing.llm_first_sentence_ms is None:
                     timing.llm_first_sentence_ms = _ms_since(llm_start)
                 reply.sentences.append(sentence)
@@ -585,14 +745,21 @@ class ConversationSession:
         async with self._send_lock:
             await self._ws.send_bytes(data)
 
-    async def _error(self, message: str) -> None:
+    async def _error(self, message: str, code: str | None = None) -> None:
+        payload: dict[str, Any] = {"type": "error", "message": message}
+        if code is not None:
+            payload["code"] = code
         with contextlib.suppress(Exception):
-            await self._send({"type": "error", "message": message})
+            await self._send(payload)
 
     async def _shutdown(self) -> None:
         if self._closed:
             return
         self._closed = True
+        if self._ping_task is not None:
+            self._ping_task.cancel()
+        if self._live.get(self.session_id) is self:
+            del self._live[self.session_id]
         self._cancel_hold()
         if self._stt_task is not None and not self._stt_task.done():
             self._stt_task.cancel()
@@ -602,4 +769,4 @@ class ConversationSession:
         self._hand_over_answer(None, self._last_reply_heard())
         if self._tutor is not None:
             await self._tutor.close()
-            await asyncio.to_thread(self._c.store.end_session, self.session_id)
+            await asyncio.to_thread(self._c.store.end_session, self.session_id, self.rtt_ms())
