@@ -63,7 +63,7 @@ async def test_an_unsure_word_makes_the_bigger_model_transcribe_again() -> None:
     assert (first.calls, second.calls) == (1, 1)
 
 
-def test_the_setting_turns_it_on_and_the_audio_log_keeps_both_texts(
+def test_the_call_uses_the_second_text_and_the_audio_log_keeps_both(
     tmp_path: Path,
 ) -> None:
     from app.services.audio_log import read_manifest
@@ -75,7 +75,6 @@ def test_the_setting_turns_it_on_and_the_audio_log_keeps_both_texts(
             tmp_path,
             analysis_enabled=True,
             turn_hold_s=0,
-            stt_second_opinion_below=0.4,
             save_audio=True,
             audio_dir=str(tmp_path / "a"),
         ),
@@ -83,7 +82,7 @@ def test_the_setting_turns_it_on_and_the_audio_log_keeps_both_texts(
         speech=lambda _settings: (first, FakeTTS()),
         analysis_speech=lambda _settings: literal,
     )
-    assert isinstance(container.stt, SecondOpinionSTT)
+    assert isinstance(container.stt, SecondOpinionSTT)  # on by default
     with TestClient(create_app(container)) as client, client.websocket_connect("/ws/session") as ws:
         session_id, _ = start(ws)
         speak(ws)
@@ -95,9 +94,9 @@ def test_the_setting_turns_it_on_and_the_audio_log_keeps_both_texts(
     assert record["model"] == "large-v3-turbo"
 
 
-def test_it_is_off_by_default(tmp_path: Path) -> None:
+def test_zero_turns_it_off(tmp_path: Path) -> None:
     container = build_container(
-        make_settings(tmp_path, analysis_enabled=True),
+        make_settings(tmp_path, analysis_enabled=True, stt_second_opinion_below=0),
         provider_factory=lambda *a, **k: FakeProvider(),
         speech=lambda _settings: (FakeSTT(), FakeTTS()),
         analysis_speech=lambda _settings: FakeSTT(),

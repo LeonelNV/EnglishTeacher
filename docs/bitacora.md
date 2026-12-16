@@ -426,3 +426,15 @@ Resultado de una llamada real con B (13 turnos, iPhone por Tailscale):
 - *Nombre de la banda.* Tampoco entendió "Balu Brigada" ("Valor Brigada", "value brigada", "Obrigada"). En "Valor Brigada" ninguna palabra quedó con confianza baja: ninguna de las dos opciones lo habría corregido.
 
 **Opción A en el código.** `STT_SECOND_OPINION_BELOW` (0 = apagado) envuelve el STT de la conversación en `SecondOpinionSTT`: si alguna palabra real (sin muletillas ni puntuación) queda bajo el umbral, el modelo del análisis, que ya está cargado, transcribe el turno otra vez. No usa más VRAM. El `manifest.jsonl` guarda el primer texto en `first_pass`. En una prueba con un turno grabado del aprendiz, "Same is how it is, like ours" pasó a "Name is Jaguares, like Jaguars". En ese turno el STT tardó 1.9–2.0 s en total.
+
+**Decisión: A < 0.4** (2026-12-15), tras probar las dos opciones en llamadas reales. Es el valor por defecto de `STT_SECOND_OPINION_BELOW`.
+
+| Llamada real (iPhone por Tailscale) | Fin del turno → primer sonido en el teléfono, p50 |
+|---|---|
+| `small.en` solo | 1.89 s |
+| B, `large-v3-turbo` siempre | 2.41 s |
+| **A < 0.4** | **1.77 s** |
+
+En la llamada con A se volvieron a transcribir 5 de 16 turnos. El STT tardó 0.70 s (p50) en los turnos normales y 2.1 s en los revisados. Cuatro de las cinco revisiones corrigieron el nombre de una banda o una frase hecha. La diferencia entre 1.77 s y 1.89 s es variación entre llamadas, no una mejora de A.
+
+**Idea para después** (propuesta del aprendiz): cuando una respuesta tarde, que Aria haga un sonido breve ("Hmm…") para que la espera no se note.

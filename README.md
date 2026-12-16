@@ -9,7 +9,7 @@ A voice English tutor with a 2D avatar. You talk to Aria in English as if on a p
 
 ## Features
 
-- **Voice call in the browser.** Voice activity detection in the browser, speech to text (faster-whisper), a streaming LLM tutor, and text to speech (Kokoro) one sentence at a time. You can interrupt Aria (barge-in), and she waits when your sentence sounds unfinished ("so right now I'm... uh...").
+- **Voice call in the browser.** Voice activity detection in the browser, speech to text (faster-whisper `small.en`, with a second pass by `large-v3-turbo` when it is unsure of a word, which catches names and Spanish words), a streaming LLM tutor, and text to speech (Kokoro) one sentence at a time. You can interrupt Aria (barge-in), and she waits when your sentence sounds unfinished ("so right now I'm... uh...").
 - **An avatar that reacts.** Aria listens, nods during your pauses, thinks, and talks with the emotion the tutor wrote for each sentence (`[happy]`, `[curious]`, `[surprised]`…).
 - **Corrections without interrupting.** Each answer is transcribed again with a more literal Whisper model and analyzed in the background. The correction shows up under your message with a short explanation in Spanish. When you hang up, you get a summary of the call.
 - **A learning profile.** A score per skill (verb tenses, prepositions, word order…) moves up or down with every answer. Aria gets your weakest skills at the start of each call and works them into the conversation.
