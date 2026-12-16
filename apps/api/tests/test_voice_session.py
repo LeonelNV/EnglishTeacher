@@ -74,6 +74,15 @@ def start(ws: WebSocketTestSession) -> tuple[str, list[Event]]:
     return ready["session_id"], receive_until_turn_end(ws)
 
 
+def wait_closed(ws: WebSocketTestSession) -> int:
+    """Skips frames until the server closes the socket; returns the close code."""
+    while True:
+        message = ws.receive()
+        if message["type"] == "websocket.close":
+            code: int = message["code"]
+            return code
+
+
 def speak(ws: WebSocketTestSession, audio: bytes = AUDIO) -> None:
     ws.send_json({"type": "user.speech_start"})
     ws.send_bytes(audio)
@@ -135,6 +144,9 @@ def test_client_metrics_are_stored(client: TestClient, container: Container) -> 
         ws.send_json({"type": "client.metrics", "turn_id": 0, "end_to_audio_ms": 812.5})
         ws.send_json({"type": "client.metrics", "turn_id": 99, "end_to_audio_ms": 1})  # unknown
         ws.send_json({"type": "session.end"})
+        # The server stores the latency on a worker thread: once it has closed the
+        # socket, that write is done (leaving earlier made the test flaky).
+        wait_closed(ws)
     greeting_turn = container.store.turns(session_id)[0]
     metrics = container.store.turn_metrics(greeting_turn.id or 0)
     assert metrics is not None

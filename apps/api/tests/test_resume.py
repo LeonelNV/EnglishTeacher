@@ -16,6 +16,7 @@ from app.main import create_app
 from app.services.container import Container, build_container
 from app.services.tutor import CALL_RESUMED
 from tests.fakes import FakeProvider, make_settings
+from tests.test_voice_session import wait_closed
 
 
 @pytest.fixture
@@ -52,15 +53,6 @@ def json_until(ws: WebSocketTestSession, msg_type: str) -> list[dict[str, Any]]:
         messages.append(msg)
         if msg["type"] == msg_type:
             return messages
-
-
-def wait_closed(ws: WebSocketTestSession) -> int:
-    """Skips frames until the server closes the socket; returns the close code."""
-    while True:
-        message = ws.receive()
-        if message["type"] == "websocket.close":
-            code: int = message["code"]
-            return code
 
 
 def first_call(client: TestClient, **start: Any) -> str:

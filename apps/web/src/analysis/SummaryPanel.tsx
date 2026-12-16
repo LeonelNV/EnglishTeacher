@@ -13,7 +13,7 @@ export function SummarizingPanel() {
       className="card appear m-auto flex w-full max-w-md flex-col items-center gap-5 p-8"
     >
       <div className="stage" data-state="thinking">
-        <Avatar pose="thinking" className="w-36 sm:w-40" />
+        <Avatar pose="thinking" framed className="w-36 sm:w-40" />
       </div>
       <p className="text-muted">Preparing your summary…</p>
     </section>
@@ -32,7 +32,7 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
     >
       <div className="flex items-center gap-4">
         <div className="stage shrink-0" data-state="listening">
-          <Avatar pose="talk_happy" className="w-20" />
+          <Avatar pose="talk_happy" framed className="w-20" />
         </div>
         <div>
           <h2 className="heading text-2xl">Call summary</h2>
@@ -99,9 +99,16 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
         </div>
       )}
 
-      <button type="button" onClick={props.onNewCall} className="btn btn-accent self-center">
-        <PhoneIcon /> New call
-      </button>
+      {/* On a phone the button stays at the bottom of the panel, in thumb reach. */}
+      <div className="sticky -bottom-5 -mx-5 -mb-5 bg-surface/95 px-5 pt-2 pb-5 backdrop-blur sm:static sm:m-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+        <button
+          type="button"
+          onClick={props.onNewCall}
+          className="btn btn-accent w-full py-3.5 text-lg sm:mx-auto sm:flex sm:w-auto sm:py-2.5 sm:text-base"
+        >
+          <PhoneIcon /> New call
+        </button>
+      </div>
     </section>
   )
 }

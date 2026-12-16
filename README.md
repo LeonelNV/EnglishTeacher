@@ -18,7 +18,7 @@ A voice English tutor with a 2D avatar. You talk to Aria in English as if on a p
 
 | Call summary | Learning profile | Metrics | On a phone |
 |---|---|---|---|
-| <img src="docs/media/summary.png" width="220" alt="Call summary with stats and three focus areas"> | <img src="docs/media/profile.png" width="220" alt="Skill scores with trends"> | <img src="docs/media/metrics.png" width="220" alt="Latency per stage and LLM cost"> | <img src="docs/media/phone-call.png" width="150" alt="The call on a phone screen"> |
+| <img src="docs/media/summary.png" width="220" alt="Call summary with stats and three focus areas"> | <img src="docs/media/profile.png" width="220" alt="Skill scores with trends"> | <img src="docs/media/metrics.png" width="220" alt="Latency per stage and LLM cost"> | <img src="docs/media/phone-call.png" width="150" alt="The call on a phone: the transcript sheet with a correction, and the call buttons at the bottom"> |
 
 ## Architecture
 
@@ -191,6 +191,7 @@ Good to know:
 - The PC must be on, with Docker running and Tailscale connected. If the phone's network blocks Tailscale's direct connection, traffic goes through Tailscale's relays: it still works, with more delay.
 - Headphones are optional on an iPhone: its echo cancellation keeps Aria from hearing herself on the speaker.
 - Locking the screen or switching apps pauses the call; *Continue call* picks it up where it stopped. If the connection drops, the app reconnects by itself and Aria welcomes you back. A paused call can be continued for 30 minutes (`RESUME_WINDOW_S`).
+- On a phone, the call buttons sit at the bottom and the transcript is a sheet you pull up from below. A badge on the sheet tells you when a new correction arrives.
 - The screen stays on during a call, and the speech model (about 6 MB) is downloaded once and kept on the phone.
 - The installed app keeps its screens offline, but a call always needs the PC.
 - The metrics page splits latency by where you called from (this PC, local network, Tailscale), with the network round trip of each call.
@@ -249,7 +250,7 @@ The [v2 plan](PLAN_V2.md) (in Spanish) adds call modes and the phone app:
 
 - [x] **1. Remote access and installable app:** Tailscale HTTPS, web app manifest, icons, service worker for the app shell.
 - [x] **2a. Calls that survive the phone:** pause in the background and continue, automatic reconnection, screen wake lock, audio unlock, latency by origin, speech model cached and compressed.
-- [ ] **2b. Mobile-first layout:** call controls in thumb reach, transcript and corrections in a bottom sheet.
+- [x] **2b. Mobile-first layout:** call buttons in thumb reach, transcript and corrections in a bottom sheet, a tab bar, and tables that become cards on a phone.
 - [ ] **3. Call modes and roleplay:** mode selector, prompts per mode, 8 scenarios with goals.
 - [ ] **4. Lessons:** built from your own mistakes, spoken drills, spaced review.
 - [ ] **5. Polish and release.**

@@ -26,6 +26,8 @@ Navegador (React + Vite)                 WebSocket /ws/session              Fast
   - `talk_<emoción>` cuando **empieza a sonar** cada oración; entre dos oraciones de la misma respuesta se mantiene la última.
   - `listen_idle` al terminar el audio o al interrumpir.
 
+  Dentro del círculo de la llamada (`framed`), Aria se ve 20 % más grande y un poco más abajo, así que el borde del círculo corta su cuerpo y no queda un hueco blanco debajo. La máscara solo recorta la mitad de abajo: los signos junto a su cabeza ("?", "!") pueden salirse del círculo. En `/avatar-debug` se ven las dos versiones.
+
   Cambio de pose con fundido de 150 ms. El rebote al hablar sigue el volumen real del audio (`AnalyserNode`). `blink.png` aparece cada 3–6 s en `idle` y `listen_idle`. Si falta una imagen se muestra un placeholder. En `/avatar-debug` se fuerza cada pose a mano.
 - **Análisis del aprendiz** ([ws/analysis.py](../apps/api/app/ws/analysis.py)). Una *respuesta* es todo lo que el aprendiz dijo entre dos respuestas de Aria (puede ser de varios fragmentos). Cuando Aria empieza a responder, la respuesta pasa al análisis, que corre en segundo plano y en orden:
   1. Espera a que la conversación deje libre la GPU: Aria ya sintetizó su respuesta y el aprendiz no está hablando ni siendo transcrito.
@@ -57,6 +59,13 @@ Navegador (React + Vite)                 WebSocket /ws/session              Fast
   - Se usa un solo stream en toda la llamada. El VAD lo recibe hecho (`getStream`), y *Mute* deshabilita la pista en vez de detenerla, así que no se vuelve a pedir.
   - Las reconexiones por red conservan el micrófono. La pausa en segundo plano y el colgar lo sueltan (desaparece el indicador de "micrófono en uso"). *Continue call* lo pide otra vez en su toque.
   - Si se niega el permiso, la llamada sigue por texto y aparece "The microphone is not available…".
+- **Interfaz en el celular** (v2). Debajo de 768 px (`md`), la pantalla de llamada cambia:
+  - Aria ocupa el centro.
+  - *Mute*, *Type* y *Hang up* van abajo, en botones de 56 px.
+  - La transcripción es una hoja deslizable ([BottomSheet.tsx](../apps/web/src/call/BottomSheet.tsx)). Cerrada muestra la última frase y cuántas correcciones nuevas llegaron. Se abre con un toque o arrastrando hacia arriba, y se cierra arrastrando hacia abajo o con Escape. Lo que decide entre toque, arrastre y "flick" está en funciones puras ([sheet.ts](../apps/web/src/call/sheet.ts)) con tests. Mientras está cerrada, su contenido es `inert`.
+  - El campo de texto aparece con *Type*. El foco se pide dentro del toque, porque si no iOS no abre el teclado. El campo usa 16 px para que iOS no haga zoom.
+
+  Entre llamadas, una barra de pestañas abajo reemplaza los enlaces del encabezado. En `/metrics` y `/profile`, cada fila de tabla se vuelve un bloque con sus valores, así que nada se sale de la pantalla. En el perfil, las habilidades se agrupan en *Practicing*, *In progress* y *Strong*, y las dos últimas se pliegan. Todo control mide al menos 44×44 px: `.btn` lo trae de base. En la computadora, la llamada se ve como antes.
 - **Costo y presupuesto.** Cada llamada queda registrada (`LLMCall`: proveedor, modelo, tokens, latencia, costo estimado con [pricing.toml](../apps/api/app/pricing.toml)). Si una respuesta se corta, los tokens se estiman, porque también se cobran. Las llamadas de pago se detienen al llegar a `LLM_BUDGET_USD - LLM_BUDGET_MARGIN_USD`; el gasto actual está en `GET /api/budget`.
 
 En Docker, `web` (nginx) sirve el frontend y redirige `/api` y `/ws` al servicio `api`, así que el navegador habla siempre con un solo origen. En desarrollo hace lo mismo el proxy de Vite.

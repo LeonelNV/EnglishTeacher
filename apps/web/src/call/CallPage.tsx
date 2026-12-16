@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type SubmitEvent } from 'react'
+import { flushSync } from 'react-dom'
 
 import { AnswerFeedbackCard } from '../analysis/AnswerFeedbackCard'
 import { SummarizingPanel, SummaryPanel } from '../analysis/SummaryPanel'
@@ -6,8 +7,18 @@ import { Avatar } from '../avatar/Avatar'
 import { avatarPose } from '../avatar/avatarPose'
 import { EMOTION_CHIP } from '../avatar/emotionStyle'
 import { avatarImageUrl, talkPose } from '../avatar/poses'
-import { PhoneIcon, Sparkle } from '../design/icons'
-import { NavLinks } from '../views/NavLinks'
+import {
+  ChevronIcon,
+  HangUpIcon,
+  KeyboardIcon,
+  MicIcon,
+  MicOffIcon,
+  PhoneIcon,
+  Sparkle,
+} from '../design/icons'
+import { useMediaQuery, WIDE_QUERY } from '../design/useMediaQuery'
+import { NavLinks, TabBar } from '../views/NavLinks'
+import { BottomSheet } from './BottomSheet'
 import {
   callPhase,
   callReducer,
@@ -15,8 +26,10 @@ import {
   initialCallState,
   type AnswerFeedback,
   type CallPhase,
+  type CallState,
   type ChatEntry,
 } from './callReducer'
+import { SHEET_PEEK_PX, unseenCorrections } from './sheet'
 import { VoiceCall } from './voiceCall'
 
 const MAX_MESSAGE = 1000
@@ -30,12 +43,19 @@ const PHASE_LABEL: Record<CallPhase, string> = {
   speaking: 'Speaking',
 }
 
-/** Voice call with the tutor: avatar, status, transcript and a text fallback. */
+/**
+ * Voice call with the tutor: avatar, status, transcript and a text fallback.
+ *
+ * On a computer the transcript sits under Aria and the controls in the header. On a
+ * phone (PLAN_V2.md, section 4.2) Aria fills the screen, the controls are at the
+ * bottom in thumb reach and the transcript is a bottom sheet over her.
+ */
 export function CallPage() {
   const [state, dispatch] = useReducer(callReducer, initialCallState)
   const stateRef = useRef(state)
   const callRef = useRef<VoiceCall | null>(null)
   const listEndRef = useRef<HTMLDivElement | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
   const [topic, setTopic] = useState('')
   const [draft, setDraft] = useState('')
   const [showTranscript, setShowTranscript] = useState(true)
@@ -43,6 +63,11 @@ export function CallPage() {
     () => localStorage.getItem(SHOW_CORRECTIONS_KEY) !== 'false',
   )
   const [muted, setMuted] = useState(false)
+  const [typing, setTyping] = useState(false)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  // Corrections already seen when the sheet last opened or closed.
+  const [seenCorrections, setSeenCorrections] = useState(0)
+  const wide = useMediaQuery(WIDE_QUERY)
   const nodding = useNod(state.userPauses)
   const audioLevel = useCallback(() => callRef.current?.audioLevel() ?? 0, [])
 
@@ -59,13 +84,19 @@ export function CallPage() {
   }, [])
 
   useEffect(() => {
-    listEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [state.entries, state.feedback])
+    // Scroll the transcript's own box: scrollIntoView would also move the page and the
+    // closed sheet's container.
+    const box = listEndRef.current?.parentElement
+    box?.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
+  }, [state.entries, state.feedback, sheetOpen, wide])
 
   function startCall(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     dispatch({ type: 'call.connecting' })
     setMuted(false)
+    setTyping(false)
+    setSheetOpen(false)
+    setSeenCorrections(0)
     callRef.current = new VoiceCall(dispatch, () => stateRef.current, topic.trim())
   }
 
@@ -89,18 +120,127 @@ export function CallPage() {
     void callRef.current?.setMuted(next)
   }
 
+  function toggleTyping() {
+    if (typing) {
+      setTyping(false)
+      return
+    }
+    // Focus inside the tap, or iOS does not bring up the keyboard.
+    flushSync(() => {
+      setTyping(true)
+    })
+    inputRef.current?.focus()
+  }
+
   function continueCall() {
     callRef.current?.continueCall()
   }
 
-  const phase = callPhase(state)
+  function hangUp() {
+    callRef.current?.hangUp()
+  }
+
+  const corrections = countCorrections(state)
+  function changeSheet(open: boolean) {
+    setSheetOpen(open)
+    setSeenCorrections(corrections)
+  }
+
   const inCall = ['active', 'connecting', 'reconnecting', 'paused'].includes(state.status)
-  const reconnecting = state.status === 'reconnecting'
   const voiceIn = state.audio?.input ?? false
+  const active = state.status === 'active'
   const feedback = feedbackByTurn(state)
 
+  const transcript = (
+    <>
+      {state.entries.map((entry) => (
+        <Message
+          key={`${entry.kind}-${String(entry.turnId)}`}
+          entry={entry}
+          feedback={
+            showCorrections && entry.kind === 'user' ? feedback.get(entry.turnId) : undefined
+          }
+        />
+      ))}
+      <div ref={listEndRef} />
+    </>
+  )
+
+  const correctionsToggle = (
+    <button
+      type="button"
+      onClick={toggleCorrections}
+      aria-pressed={showCorrections}
+      className="link inline-flex min-h-11 items-center px-2 text-sm text-muted underline-offset-4 hover:text-ink hover:underline"
+    >
+      {showCorrections ? 'Hide corrections' : 'Show corrections'}
+    </button>
+  )
+
+  const errorAlert = state.error && state.status !== 'paused' && (
+    <div
+      role="alert"
+      className="appear mt-3 flex items-center justify-between gap-2 rounded-2xl border border-note-line bg-note py-1 pr-1 pl-4 text-sm text-wrong"
+    >
+      <span>{state.error}</span>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        className="grid h-11 w-11 shrink-0 place-items-center rounded-full"
+        onClick={() => {
+          dispatch({ type: 'error.dismissed' })
+        }}
+      >
+        ✕
+      </button>
+    </div>
+  )
+
+  const messageForm = (
+    <form onSubmit={sendMessage} className="mt-3 flex gap-2">
+      <input
+        ref={inputRef}
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value)
+        }}
+        maxLength={MAX_MESSAGE}
+        disabled={!active}
+        placeholder={voiceIn ? 'Or type in English…' : 'Write in English…'}
+        aria-label="Message"
+        // 16px: iOS zooms into smaller fields when they get focus.
+        className="field flex-1 text-base"
+      />
+      <button type="submit" disabled={!active || !draft.trim()} className="btn btn-primary px-5">
+        Send
+      </button>
+    </form>
+  )
+
+  const stage =
+    state.status === 'paused' ? (
+      <PausedPanel
+        network={state.pauseReason === 'network'}
+        error={state.error}
+        onContinue={continueCall}
+      />
+    ) : (
+      <Stage
+        state={state}
+        nodding={nodding}
+        muted={muted}
+        level={audioLevel}
+        avatarClass={wide ? 'w-44 sm:w-60' : 'w-52'}
+      />
+    )
+
   return (
-    <main className="mx-auto flex h-safe-screen max-w-3xl flex-col px-4 py-5 sm:px-6">
+    <main
+      // Bottom room: the tab bar between calls on a phone; the call buttons sit low.
+      className={`mx-auto flex h-safe-screen max-w-3xl flex-col px-4 pt-5 sm:px-6 ${
+        wide ? 'pb-5' : inCall ? 'pb-3' : 'pb-24'
+      }`}
+    >
       <header className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h1 className="heading flex items-center gap-2 text-3xl">
@@ -110,23 +250,19 @@ export function CallPage() {
           {/* Leaving the page ends the call: links only between calls. */}
           {!inCall && <NavLinks current="call" />}
         </div>
-        {inCall && (
+        {inCall && wide && (
           <div className="flex items-center gap-2">
-            {voiceIn && state.status === 'active' && (
+            {voiceIn && active && (
               <button
                 type="button"
                 onClick={toggleMute}
                 aria-pressed={muted}
-                className="btn btn-quiet px-4 py-2 text-sm"
+                className="btn btn-quiet px-4 text-sm"
               >
                 {muted ? 'Unmute' : 'Mute'}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => callRef.current?.hangUp()}
-              className="btn btn-danger px-4 py-2 text-sm"
-            >
+            <button type="button" onClick={hangUp} className="btn btn-danger px-4 text-sm">
               Hang up
             </button>
           </div>
@@ -150,121 +286,226 @@ export function CallPage() {
           onTopicChange={setTopic}
           onStart={startCall}
         />
-      ) : (
+      ) : wide ? (
         <>
-          {state.status === 'paused' ? (
-            <PausedPanel
-              network={state.pauseReason === 'network'}
-              error={state.error}
-              onContinue={continueCall}
-            />
-          ) : (
-            <section className="flex flex-col items-center gap-4 py-3" aria-live="polite">
-              <div className="stage" data-state={reconnecting ? 'thinking' : phase}>
-                <Avatar
-                  pose={avatarPose(state, nodding)}
-                  level={audioLevel}
-                  className="w-44 sm:w-60"
-                />
-              </div>
-              <span
-                className="chip"
-                data-state={reconnecting ? 'thinking' : phase}
-                data-testid="call-phase"
-              >
-                <span className="chip-dot" />
-                {reconnecting
-                  ? 'Reconnecting…'
-                  : muted && phase === 'listening'
-                    ? 'Muted'
-                    : PHASE_LABEL[phase]}
-              </span>
-              {state.audio && !state.audio.input && (
-                <p className="text-sm text-muted">Voice input is off on the server: type below.</p>
-              )}
-            </section>
-          )}
-
-          <div className="mb-2 flex justify-end gap-4 text-muted">
-            <button
-              type="button"
-              onClick={toggleCorrections}
-              aria-pressed={showCorrections}
-              className="link text-sm underline-offset-4 hover:text-ink hover:underline"
-            >
-              {showCorrections ? 'Hide corrections' : 'Show corrections'}
-            </button>
+          {stage}
+          <div className="mb-2 flex justify-end gap-2">
+            {correctionsToggle}
             <button
               type="button"
               onClick={() => {
                 setShowTranscript(!showTranscript)
               }}
-              className="link text-sm underline-offset-4 hover:text-ink hover:underline"
+              className="link inline-flex min-h-11 items-center px-2 text-sm text-muted underline-offset-4 hover:text-ink hover:underline"
             >
               {showTranscript ? 'Hide transcript' : 'Show transcript'}
             </button>
           </div>
-
           <section
             aria-label="Transcript"
             className="card flex-1 space-y-3 overflow-y-auto p-4 sm:p-5"
           >
-            {showTranscript &&
-              state.entries.map((entry) => (
-                <Message
-                  key={`${entry.kind}-${String(entry.turnId)}`}
-                  entry={entry}
-                  feedback={
-                    showCorrections && entry.kind === 'user'
-                      ? feedback.get(entry.turnId)
-                      : undefined
+            {showTranscript ? transcript : <div ref={listEndRef} />}
+          </section>
+          {errorAlert}
+          {messageForm}
+        </>
+      ) : (
+        <>
+          {/* Clips the closed sheet: below the container it would cover the call buttons. */}
+          <div className="relative min-h-0 flex-1 overflow-hidden">
+            <div
+              className="flex h-full flex-col items-center justify-center"
+              style={{ paddingBottom: SHEET_PEEK_PX + 8 }}
+            >
+              {stage}
+            </div>
+            <BottomSheet
+              label="Transcript"
+              open={sheetOpen}
+              onOpenChange={changeSheet}
+              peek={
+                <SheetPeek
+                  lastLine={lastLine(state.entries)}
+                  newCorrections={
+                    showCorrections ? unseenCorrections(corrections, seenCorrections, sheetOpen) : 0
                   }
                 />
-              ))}
-            <div ref={listEndRef} />
-          </section>
-
-          {state.error && state.status !== 'paused' && (
-            <div
-              role="alert"
-              className="appear mt-3 flex items-center justify-between rounded-2xl border border-note-line bg-note px-4 py-2 text-sm text-wrong"
+              }
+              heading={
+                <>
+                  <span className="heading flex-1 text-base">Transcript</span>
+                  <ChevronIcon className="h-5 w-5 text-muted" />
+                </>
+              }
+              actions={<div className="pt-3 pr-3">{correctionsToggle}</div>}
             >
-              <span>{state.error}</span>
-              <button
-                type="button"
-                aria-label="Dismiss"
-                onClick={() => {
-                  dispatch({ type: 'error.dismissed' })
-                }}
-              >
-                ✕
-              </button>
-            </div>
-          )}
-
-          <form onSubmit={sendMessage} className="mt-3 flex gap-2">
-            <input
-              value={draft}
-              onChange={(e) => {
-                setDraft(e.target.value)
-              }}
-              maxLength={MAX_MESSAGE}
-              disabled={state.status !== 'active'}
-              placeholder={voiceIn ? 'Or type in English…' : 'Write in English…'}
-              aria-label="Message"
-              className="field flex-1"
-            />
-            <button
-              type="submit"
-              disabled={state.status !== 'active' || !draft.trim()}
-              className="btn btn-primary px-5"
-            >
-              Send
-            </button>
-          </form>
+              {transcript}
+            </BottomSheet>
+          </div>
+          {errorAlert}
+          {(typing || !voiceIn) && messageForm}
+          <CallControls
+            voiceIn={voiceIn}
+            active={active}
+            muted={muted}
+            typing={typing}
+            onMute={toggleMute}
+            onType={toggleTyping}
+            onHangUp={hangUp}
+          />
         </>
       )}
+      {!inCall && <TabBar current="call" />}
     </main>
+  )
+}
+
+/** Corrections shown so far (answers with nothing to correct don't count). */
+function countCorrections(state: CallState): number {
+  return state.feedback.reduce((n, f) => n + (f.ok ? f.errors.length : 0), 0)
+}
+
+/** The last thing said, for the closed sheet. */
+function lastLine(entries: ChatEntry[]): string {
+  const last = entries.at(-1)
+  if (!last) return ''
+  return last.kind === 'user' ? last.text : last.sentences.map((s) => s.text).join(' ')
+}
+
+function SheetPeek(props: { lastLine: string; newCorrections: number }) {
+  return (
+    <>
+      <span className="min-w-0 flex-1">
+        <span className="block text-xs font-semibold tracking-wide text-muted uppercase">
+          Transcript
+        </span>
+        <span className="block truncate text-sm">
+          {props.lastLine || 'The conversation shows up here.'}
+        </span>
+      </span>
+      {props.newCorrections > 0 && (
+        <span
+          className="shrink-0 rounded-full border border-note-line bg-note px-2.5 py-1 text-xs font-semibold text-wrong"
+          data-testid="new-corrections"
+        >
+          {props.newCorrections === 1
+            ? '1 new correction'
+            : `${String(props.newCorrections)} new corrections`}
+        </span>
+      )}
+      <ChevronIcon className="h-5 w-5 shrink-0 rotate-180 text-muted" />
+    </>
+  )
+}
+
+/** Aria and the call status. */
+function Stage(props: {
+  state: CallState
+  nodding: boolean
+  muted: boolean
+  level: () => number
+  avatarClass: string
+}) {
+  const { state } = props
+  const phase = callPhase(state)
+  const reconnecting = state.status === 'reconnecting'
+  return (
+    <section className="flex flex-col items-center gap-4 py-3" aria-live="polite">
+      <div className="stage" data-state={reconnecting ? 'thinking' : phase}>
+        <Avatar
+          pose={avatarPose(state, props.nodding)}
+          framed
+          level={props.level}
+          className={props.avatarClass}
+        />
+      </div>
+      <span
+        className="chip"
+        data-state={reconnecting ? 'thinking' : phase}
+        data-testid="call-phase"
+      >
+        <span className="chip-dot" />
+        {reconnecting
+          ? 'Reconnecting…'
+          : props.muted && phase === 'listening'
+            ? 'Muted'
+            : PHASE_LABEL[phase]}
+      </span>
+      {state.audio && !state.audio.input && (
+        <p className="text-sm text-muted">Voice input is off on the server: type below.</p>
+      )}
+    </section>
+  )
+}
+
+/** The phone's call buttons, at the bottom. */
+function CallControls(props: {
+  voiceIn: boolean
+  active: boolean
+  muted: boolean
+  typing: boolean
+  onMute: () => void
+  onType: () => void
+  onHangUp: () => void
+}) {
+  return (
+    <div className="mt-3 flex items-start justify-center gap-8" role="group" aria-label="Call">
+      {props.voiceIn && (
+        <RoundButton
+          label={props.muted ? 'Unmute' : 'Mute'}
+          pressed={props.muted}
+          disabled={!props.active}
+          onClick={props.onMute}
+        >
+          {props.muted ? <MicOffIcon /> : <MicIcon />}
+        </RoundButton>
+      )}
+      {props.voiceIn && (
+        <RoundButton
+          label="Type"
+          pressed={props.typing}
+          disabled={!props.active}
+          onClick={props.onType}
+        >
+          <KeyboardIcon />
+        </RoundButton>
+      )}
+      <RoundButton label="Hang up" danger onClick={props.onHangUp}>
+        <HangUpIcon />
+      </RoundButton>
+    </div>
+  )
+}
+
+function RoundButton(props: {
+  label: string
+  pressed?: boolean
+  danger?: boolean
+  disabled?: boolean
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  const look = props.danger
+    ? 'bg-danger text-on-danger'
+    : props.pressed
+      ? 'bg-primary text-on-primary'
+      : 'border border-line bg-surface text-ink'
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      aria-pressed={props.pressed}
+      disabled={props.disabled}
+      className="group flex flex-col items-center gap-1 text-xs font-semibold text-muted disabled:opacity-45"
+    >
+      <span
+        className={`grid h-14 w-14 place-items-center rounded-full shadow-card transition-transform group-active:scale-95 ${look}`}
+      >
+        {props.children}
+      </span>
+      {props.label}
+    </button>
   )
 }
 
@@ -289,10 +530,10 @@ function PausedPanel(props: { network: boolean; error: string | null; onContinue
   return (
     <section
       aria-label="Call paused"
-      className="appear flex flex-col items-center gap-3 py-3 text-center"
+      className="appear flex w-full flex-col items-center gap-3 py-3 text-center"
     >
       <div className="stage" data-state="listening">
-        <Avatar pose="idle" className="w-36 sm:w-44" />
+        <Avatar pose="idle" framed className="w-36 sm:w-44" />
       </div>
       <div>
         <h2 className="heading text-xl">Call paused</h2>
@@ -303,7 +544,11 @@ function PausedPanel(props: { network: boolean; error: string | null; onContinue
         </p>
         {props.error && <p className="mt-1 text-sm text-wrong">{props.error}</p>}
       </div>
-      <button type="button" onClick={props.onContinue} className="btn btn-accent px-6 py-3 text-lg">
+      <button
+        type="button"
+        onClick={props.onContinue}
+        className="btn btn-accent w-full max-w-xs py-3.5 text-lg md:w-auto md:px-6"
+      >
         <PhoneIcon /> Continue call
       </button>
     </section>
@@ -323,7 +568,7 @@ function StartPanel(props: {
       className="card appear m-auto flex w-full max-w-md flex-col gap-5 p-6 sm:p-8"
     >
       <div className="stage mx-auto" data-state="listening">
-        <Avatar pose="idle" className="w-36 sm:w-40" />
+        <Avatar pose="idle" framed className="w-36 sm:w-40" />
       </div>
       <div className="text-center">
         <h2 className="heading text-2xl">

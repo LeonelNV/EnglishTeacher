@@ -1,19 +1,32 @@
 import { AREA_LABEL, skillLabel } from '../analysis/skills'
-import { Sparkle } from '../design/icons'
-import type { Area } from '../ws/protocol'
+import { ChevronIcon, Sparkle } from '../design/icons'
 import { parseProfile, useJson, type ProfileData, type SkillView } from './api'
 import { Meter, Sparkline } from './charts'
 import { formatDate, formatNumber, formatScore } from './format'
-import { PageHeader } from './NavLinks'
-import { LoadState, Stat } from './parts'
+import { PageHeader, TAB_BAR_ROOM } from './NavLinks'
+import { DataTable, LoadState, Stat } from './parts'
 
-const AREAS: Area[] = ['grammar', 'vocabulary', 'fluency']
+type Group = 'practice' | 'progress' | 'strong'
+
+const GROUPS: { key: Group; title: string; note: string }[] = [
+  {
+    key: 'practice',
+    title: 'Practicing',
+    note: 'Aria steers the conversation toward these.',
+  },
+  { key: 'progress', title: 'In progress', note: 'Seen in your answers, lowest score first.' },
+  { key: 'strong', title: 'Strong', note: 'You use these well.' },
+]
+
+function groupOf(skill: string, weak: Set<string>, strong: Set<string>): Group {
+  return weak.has(skill) ? 'practice' : strong.has(skill) ? 'strong' : 'progress'
+}
 
 /** /profile: skill scores with their trend, and fluency per call. */
 export function ProfilePage() {
   const profile = useJson('/api/profile', parseProfile)
   return (
-    <main className="mx-auto max-w-3xl px-4 py-5 sm:px-6">
+    <main className={`mx-auto max-w-3xl px-4 pt-5 sm:px-6 ${TAB_BAR_ROOM}`}>
       <PageHeader current="profile" subtitle="Your learning profile" />
       {profile.status === 'ready' ? (
         <ProfileView profile={profile.data} />
@@ -49,26 +62,44 @@ export function ProfileView({ profile }: { profile: ProfileData }) {
         a serious one. The line shows the score after each answer; the dashed line is 50.
       </p>
 
-      {AREAS.map((area) => {
-        const skills = profile.skills.filter((s) => s.area === area)
+      {GROUPS.map((group) => {
+        const skills = profile.skills
+          .filter((s) => groupOf(s.skill, weak, strong) === group.key)
+          .sort((x, y) => x.score - y.score)
         if (skills.length === 0) return null
+        const list = (
+          <ul className="card divide-y divide-line/70 overflow-hidden">
+            {skills.map((skill) => (
+              <SkillRow key={skill.skill} skill={skill} />
+            ))}
+          </ul>
+        )
+        const title = `${group.title} (${String(skills.length)})`
+        if (group.key === 'practice') {
+          return (
+            <section key={group.key} aria-labelledby={`group-${group.key}`}>
+              <h2 id={`group-${group.key}`} className="heading mb-1 text-xl">
+                {title}
+              </h2>
+              <p className="mb-2 text-sm text-muted">{group.note}</p>
+              {list}
+            </section>
+          )
+        }
         return (
-          <section key={area} aria-labelledby={`area-${area}`}>
-            <h2 id={`area-${area}`} className="heading mb-2 text-xl">
-              {AREA_LABEL[area]}
-            </h2>
-            <ul className="card divide-y divide-line/70 overflow-hidden">
-              {skills.map((skill) => (
-                <SkillRow
-                  key={skill.skill}
-                  skill={skill}
-                  tag={
-                    weak.has(skill.skill) ? 'Practice' : strong.has(skill.skill) ? 'Strong' : null
-                  }
-                />
-              ))}
-            </ul>
-          </section>
+          <details
+            key={group.key}
+            // With nothing to practice yet, the rest is what there is to see.
+            open={group.key === 'progress' && profile.weak.length === 0}
+            className="group/skills"
+          >
+            <summary className="link flex min-h-11 cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+              <ChevronIcon className="h-5 w-5 -rotate-90 text-muted transition-transform group-open/skills:rotate-0" />
+              <h2 className="heading text-xl">{title}</h2>
+            </summary>
+            <p className="mb-2 text-sm text-muted">{group.note}</p>
+            {list}
+          </details>
         )
       })}
 
@@ -110,41 +141,31 @@ function FocusCard({ profile }: { profile: ProfileData }) {
   )
 }
 
-const TAG_STYLE = {
-  Practice: 'bg-thinking/40 text-ink',
-  Strong: 'bg-good-soft text-fixed',
-}
-
-function SkillRow({ skill, tag }: { skill: SkillView; tag: 'Practice' | 'Strong' | null }) {
+function SkillRow({ skill }: { skill: SkillView }) {
   const label = skillLabel(skill.skill)
   return (
     <li className="px-4 py-3.5">
       <div className="flex items-center gap-4">
         <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-center gap-2 font-semibold">
-            {label}
-            {tag && (
-              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${TAG_STYLE[tag]}`}>
-                {tag}
-              </span>
-            )}
-          </p>
+          <p className="font-semibold">{label}</p>
           <div className="mt-2 flex items-center gap-3">
             <Meter value={skill.score} label={`${label} score`} />
             <span className="heading w-8 text-right tabular-nums">{formatScore(skill.score)}</span>
           </div>
           <p className="mt-1 text-xs text-muted">
+            {AREA_LABEL[skill.area]} ·{' '}
             {skill.n_observations === 1 ? '1 answer' : `${String(skill.n_observations)} answers`}
           </p>
         </div>
         <Sparkline values={skill.trend} label={`${label} trend`} />
       </div>
       {skill.recent_errors.length > 0 && (
-        <details className="mt-2 text-sm">
-          <summary className="link cursor-pointer text-muted hover:text-ink">
+        <details className="group/errors mt-1 text-sm">
+          <summary className="link flex min-h-11 cursor-pointer list-none items-center gap-1 text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+            <ChevronIcon className="h-4 w-4 -rotate-90 transition-transform group-open/errors:rotate-0" />
             Recent mistakes
           </summary>
-          <ul className="mt-2 space-y-2 rounded-2xl border border-note-line bg-note p-3">
+          <ul className="space-y-2 rounded-2xl border border-note-line bg-note p-3">
             {skill.recent_errors.map((e) => (
               <li key={e.original}>
                 <del className="text-wrong decoration-wrong/50">{e.original}</del>
@@ -168,34 +189,28 @@ function FluencyTable({ profile }: { profile: ProfileData }) {
       <h2 id="fluency" className="heading mb-2 text-xl">
         Fluency per call
       </h2>
-      <div className="card overflow-x-auto">
-        <table className="data-table w-full text-sm">
-          <thead className="text-left text-muted">
-            <tr>
-              <th className="px-4 py-2.5 font-semibold">Call</th>
-              <th className="px-4 py-2.5 text-right font-semibold">Answers</th>
-              <th className="px-4 py-2.5 text-right font-semibold">Words</th>
-              <th className="px-4 py-2.5 text-right font-semibold">Words per minute</th>
-              <th className="px-4 py-2.5 text-right font-semibold">Fillers per 100 words</th>
-              <th className="px-4 py-2.5 text-right font-semibold">Long pauses</th>
-            </tr>
-          </thead>
-          <tbody className="tabular-nums [&>tr]:border-t [&>tr]:border-line/70">
-            {[...profile.fluency].reverse().map((call) => (
-              <tr key={call.session_id}>
-                <td className="px-4 py-2.5">{formatDate(call.started_at)}</td>
-                <td className="px-4 py-2.5 text-right">{call.answers}</td>
-                <td className="px-4 py-2.5 text-right">{call.words}</td>
-                <td className="px-4 py-2.5 text-right">{formatNumber(call.wpm)}</td>
-                <td className="px-4 py-2.5 text-right">
-                  {formatNumber(call.fillers_per_100_words, 1)}
-                </td>
-                <td className="px-4 py-2.5 text-right">{call.long_pauses}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        label="Fluency per call"
+        head={[
+          'Call',
+          'Answers',
+          'Words',
+          'Words per minute',
+          'Fillers per 100 words',
+          'Long pauses',
+        ]}
+        rows={[...profile.fluency].reverse().map((call) => ({
+          key: call.session_id,
+          cells: [
+            formatDate(call.started_at),
+            call.answers,
+            call.words,
+            formatNumber(call.wpm),
+            formatNumber(call.fillers_per_100_words, 1),
+            call.long_pauses,
+          ],
+        }))}
+      />
     </section>
   )
 }

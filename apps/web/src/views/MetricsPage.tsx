@@ -2,8 +2,8 @@ import { useState } from 'react'
 
 import { parseMetrics, useJson, type MetricsData } from './api'
 import { formatDate, formatMs, formatUsd } from './format'
-import { PageHeader } from './NavLinks'
-import { LoadState, Stat } from './parts'
+import { PageHeader, TAB_BAR_ROOM } from './NavLinks'
+import { DataTable, LoadState, Stat, type TableRow } from './parts'
 
 const RANGES = [5, 10, 20, 0] as const // 0 = every call
 type Range = (typeof RANGES)[number]
@@ -44,7 +44,7 @@ export function MetricsPage() {
   const [range, setRange] = useState<Range>(10)
   const metrics = useJson(`/api/metrics?sessions=${String(range)}`, parseMetrics)
   return (
-    <main className="mx-auto max-w-3xl px-4 py-5 sm:px-6">
+    <main className={`mx-auto max-w-3xl px-4 pt-5 sm:px-6 ${TAB_BAR_ROOM}`}>
       <PageHeader current="metrics" subtitle="Latency and usage" />
       <div
         role="group"
@@ -175,56 +175,29 @@ export function MetricsView({ metrics }: { metrics: MetricsData }) {
   )
 }
 
-interface Row {
-  key: string
-  strong?: boolean
-  cells: React.ReactNode[]
-}
-
-/** A titled table: the first `textColumns` columns are text, the rest numbers
- * (right-aligned). */
+/** A titled table with a note under the title. */
 function Table(props: {
   title: string
   note: string
   head: string[]
-  rows: Row[]
+  rows: TableRow[]
   textColumns?: number
-  /** Let the first column wrap (long labels) while the rest stays on one line. */
   wrapFirst?: boolean
 }) {
   const id = `table-${props.title.toLowerCase().replaceAll(' ', '-')}`
-  const align = (i: number) =>
-    `${i >= (props.textColumns ?? 1) ? 'text-right' : ''} ${i === 0 && props.wrapFirst ? 'wrap' : ''}`
   return (
     <section aria-labelledby={id}>
       <h2 id={id} className="heading text-xl">
         {props.title}
       </h2>
       <p className="mb-2 text-sm text-muted">{props.note}</p>
-      <div className="card overflow-x-auto">
-        <table className="data-table w-full text-sm">
-          <thead className="text-left text-muted">
-            <tr>
-              {props.head.map((h, i) => (
-                <th key={h} className={`px-4 py-2.5 font-semibold ${align(i)}`}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="tabular-nums [&>tr]:border-t [&>tr]:border-line/70">
-            {props.rows.map((row) => (
-              <tr key={row.key} className={row.strong ? 'bg-surface-soft font-semibold' : ''}>
-                {row.cells.map((cell, i) => (
-                  <td key={i} className={`px-4 py-2.5 ${align(i)}`}>
-                    {cell}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        label={props.title}
+        head={props.head}
+        rows={props.rows}
+        textColumns={props.textColumns}
+        wrapFirst={props.wrapFirst}
+      />
     </section>
   )
 }
