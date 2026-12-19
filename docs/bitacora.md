@@ -505,4 +505,6 @@ Sin dependencias nuevas: la hoja deslizable mide unas 150 líneas.
 
 En la conversación, Aria siguió en su papel de mesera, metió la complicación ("se acabó el sándwich de pollo") al cumplirse 2 de 4 objetivos y cerró la escena después del último.
 
+**Ajuste tras la prueba en el iPhone** (pedido del aprendiz, que probó la cafetería): al despedirse Aria parecía que la llamada iba a terminar, pero seguía abierta. Ahora, con todos los objetivos cumplidos, la llamada termina sola 4 s después de que Aria se despide si el aprendiz no dice nada más (`ROLEPLAY_END_AFTER_S`). En la prueba E2E colgó a los 4.0 s, sin tocar *Hang up*.
+
 La medición formal (8 escenarios, aprendiz con guion, exactitud de los objetivos y si Aria se sale del personaje) es la Fase 3b.

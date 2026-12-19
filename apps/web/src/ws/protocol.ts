@@ -131,13 +131,15 @@ export type ServerMessage =
       session_id: string
       resumed?: boolean
       audio: AudioCapabilities
-      /** Roleplay: seconds of silence after Aria's turn before a hint shows (0: never). */
-      roleplay?: { hint_after_s: number }
+      /** Roleplay: seconds of silence before a hint shows, and before the call ends by
+       * itself once Aria said goodbye (0: never). */
+      roleplay?: { hint_after_s: number; end_after_s?: number }
     }
   /** turn_id is null (and text empty) when the audio had no intelligible speech. */
   | { type: 'transcript.user'; turn_id: number | null; text: string }
   | { type: 'tutor.sentence'; turn_id: number; idx: number; text: string; emotion: Emotion }
-  | { type: 'tutor.turn_end'; turn_id: number }
+  /** `closing`: Aria closed the roleplay scene in this reply (the app hangs up after it). */
+  | { type: 'tutor.turn_end'; turn_id: number; closing?: boolean }
   /** `code` 'resume_failed': the call can't be continued (unknown or too old). */
   | { type: 'error'; message: string; code?: string }
   /** Network round trip: answer with a pong right away. */

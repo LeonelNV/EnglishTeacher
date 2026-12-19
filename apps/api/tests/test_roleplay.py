@@ -217,7 +217,7 @@ def answer(ws: WebSocketTestSession, text: str) -> list[dict[str, Any]]:
 def test_ready_says_when_to_show_a_hint(client: TestClient) -> None:
     with client.websocket_connect("/ws/session") as ws:
         ready = ws.receive_json()
-    assert ready["roleplay"] == {"hint_after_s": 8.0}
+    assert ready["roleplay"] == {"hint_after_s": 8.0, "end_after_s": 4.0}
 
 
 def test_roleplay_opens_with_the_scripted_line_without_the_model(
@@ -271,9 +271,14 @@ def test_goals_twist_wrap_up_and_summary(client: TestClient, provider: FakeProvi
         third = answer(ws, "I'll have the chicken sandwich. Could I get the check, please?")
         everything = ["order_drink", "ask_ingredient", "order_main", "ask_bill"]
         assert {"type": "goals.update", "met": everything, "complete": True} in third
+        # Aria didn't know yet: that reply is not a goodbye.
+        assert "closing" not in next(m for m in third if m["type"] == "tutor.turn_end")
         ws.send_json({"type": "user.text", "text": "Thanks!"})
-        until(ws, "tutor.turn_end")
+        goodbye = until(ws, "tutor.turn_end")[-1]
         assert tutor_calls(provider)[3][-1]["content"] == f"Thanks!\n\n{WRAP_UP_NOTE}"
+        assert goodbye["closing"] is True  # the app hangs up after it
+        ws.send_json({"type": "user.text", "text": "Bye!"})
+        assert until(ws, "tutor.turn_end")[-1]["closing"] is True  # still saying goodbye
 
         ws.send_json({"type": "session.end"})
         summary = until(ws, "session.summary")[-1]

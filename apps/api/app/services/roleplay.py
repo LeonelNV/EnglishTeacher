@@ -83,6 +83,12 @@ class Scene:
         note, self._note = self._note, None
         return note
 
+    @property
+    def closing(self) -> bool:
+        """Aria was already told to close the scene: her replies from here on are
+        goodbyes, and the app ends the call after a moment of silence."""
+        return self.wrapped_up and self._note is None
+
     def prompt(self) -> str:
         """The roleplay part of Aria's instructions, with each goal's status."""
         s = self.scenario

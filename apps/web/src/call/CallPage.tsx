@@ -27,6 +27,7 @@ import {
   callReducer,
   feedbackByTurn,
   initialCallState,
+  sceneEnding,
   type AnswerFeedback,
   type CallPhase,
   type CallState,
@@ -85,6 +86,18 @@ export function CallPage() {
   const wide = useMediaQuery(WIDE_QUERY)
   const nodding = useNod(state.userPauses)
   const hint = useHint(state, scene)
+  const ending = sceneEnding(state)
+
+  useEffect(() => {
+    // Roleplay: Aria said goodbye and the learner stayed silent: the call is over.
+    if (!ending) return
+    const timer = setTimeout(() => {
+      callRef.current?.hangUp()
+    }, state.endAfterS * 1000)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [ending, state.endAfterS])
   const audioLevel = useCallback(() => callRef.current?.audioLevel() ?? 0, [])
 
   useEffect(() => {
@@ -273,6 +286,7 @@ export function CallPage() {
         nodding={nodding}
         muted={muted}
         level={audioLevel}
+        ending={ending}
         avatarClass={wide ? (scene ? 'w-44 lg:w-60' : 'w-44 sm:w-60') : 'w-52'}
       />
     )
@@ -478,6 +492,8 @@ function Stage(props: {
   muted: boolean
   level: () => number
   avatarClass: string
+  /** The scene is over: the call ends in a moment. */
+  ending?: boolean
 }) {
   const { state } = props
   const phase = callPhase(state)
@@ -500,9 +516,11 @@ function Stage(props: {
         <span className="chip-dot" />
         {reconnecting
           ? 'Reconnecting…'
-          : props.muted && phase === 'listening'
-            ? 'Muted'
-            : PHASE_LABEL[phase]}
+          : props.ending
+            ? 'Ending the call…'
+            : props.muted && phase === 'listening'
+              ? 'Muted'
+              : PHASE_LABEL[phase]}
       </span>
       {state.audio && !state.audio.input && (
         <p className="text-sm text-muted">Voice input is off on the server: type below.</p>

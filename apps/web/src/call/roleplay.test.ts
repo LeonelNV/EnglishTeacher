@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { parseServerMessage } from '../ws/protocol'
-import { callReducer, initialCallState } from './callReducer'
+import { callReducer, initialCallState, sceneEnding, type CallState } from './callReducer'
 import { goalProgress, hintAt, parseScenarios, pendingHints, type Scenario } from './roleplay'
 
 const CAFE: Scenario = {
@@ -80,5 +80,44 @@ describe('roleplay messages', () => {
 
   it('rejects a malformed goals update', () => {
     expect(parseServerMessage(JSON.stringify({ type: 'goals.update', met: 'x' }))).toBeNull()
+  })
+})
+
+describe('end of the scene', () => {
+  const ready = (endAfterS: number): CallState => ({
+    ...initialCallState,
+    status: 'active',
+    endAfterS,
+    entries: [
+      { kind: 'user', turnId: 3, text: 'Thanks!' },
+      { kind: 'tutor', turnId: 4, sentences: [], done: false, interrupted: false },
+    ],
+  })
+  const turnEnd = (state: CallState, closing: boolean) =>
+    callReducer(state, {
+      type: 'server',
+      msg: { type: 'tutor.turn_end', turn_id: 4, ...(closing ? { closing } : {}) },
+    })
+
+  it('ends the call once Aria said goodbye and the learner is silent', () => {
+    const state = turnEnd(ready(4), true)
+    expect(state.closingTurn).toBe(4)
+    expect(sceneEnding(state)).toBe(true)
+  })
+
+  it('waits while the goodbye plays or the learner talks', () => {
+    const state = turnEnd(ready(4), true)
+    expect(sceneEnding({ ...state, tutorAudio: { turnId: 4, idx: 0 } })).toBe(false)
+    expect(sceneEnding(callReducer(state, { type: 'vad.speech_start' }))).toBe(false)
+    const answered = callReducer(callReducer(state, { type: 'vad.speech_end' }), {
+      type: 'server',
+      msg: { type: 'transcript.user', turn_id: 5, text: 'Bye!' },
+    })
+    expect(sceneEnding(answered)).toBe(false) // until Aria answers that too
+  })
+
+  it('never ends a call that is not closing, or when it is turned off', () => {
+    expect(sceneEnding(turnEnd(ready(4), false))).toBe(false)
+    expect(sceneEnding(turnEnd(ready(0), true))).toBe(false)
   })
 })

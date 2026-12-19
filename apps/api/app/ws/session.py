@@ -112,6 +112,8 @@ class Reply:
     db_turn_id: int | None = None
     heard: int | None = None  # set by barge-in: how many sentences the learner heard
     client_latency_ms: float | None = None
+    # Roleplay: Aria closes the scene in this reply (the app hangs up after it).
+    closing: bool = False
 
 
 class ConversationSession:
@@ -196,7 +198,10 @@ class ConversationSession:
                     "input_sample_rate": STT_SAMPLE_RATE,
                     "output_sample_rate": TTS_SAMPLE_RATE,
                 },
-                "roleplay": {"hint_after_s": self._c.settings.roleplay_hint_after_s},
+                "roleplay": {
+                    "hint_after_s": self._c.settings.roleplay_hint_after_s,
+                    "end_after_s": self._c.settings.roleplay_end_after_s,
+                },
             }
         )
         try:
@@ -719,7 +724,8 @@ class ConversationSession:
         self._learner_since_reply.clear()
         idx = self._take_turn_idx()
         heard_before = self._last_reply_heard()
-        self._reply_task = asyncio.create_task(self._reply(Reply(idx), timing, note, scripted))
+        reply = Reply(idx, closing=self._scene is not None and self._scene.closing)
+        self._reply_task = asyncio.create_task(self._reply(reply, timing, note, scripted))
         # Analyzed once this reply is synthesized, with what Aria had said as context.
         self._hand_over_answer(self._reply_task, heard_before)
 
@@ -783,7 +789,10 @@ class ConversationSession:
             if reply.sentences:
                 await asyncio.to_thread(self._save_assistant_turn, reply, ctx, timing)
             with contextlib.suppress(Exception):
-                await self._send({"type": "tutor.turn_end", "turn_id": idx})
+                end: dict[str, Any] = {"type": "tutor.turn_end", "turn_id": idx}
+                if reply.closing:
+                    end["closing"] = True
+                await self._send(end)
 
     async def _speak(
         self, idx: int, queue: asyncio.Queue[Sentence | None], timing: TurnTiming
