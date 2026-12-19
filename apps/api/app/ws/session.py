@@ -39,6 +39,8 @@ from app.services.audio_log import AudioLog
 from app.services.container import Container
 from app.services.llm_client import CallContext
 from app.services.profile import profile_summary, session_summary
+from app.services.roleplay import GoalTracker, Scene
+from app.services.scenarios import Scenario, scenarios, unused_phrases
 from app.services.sentence_parser import Sentence
 from app.services.turn_taking import looks_unfinished
 from app.services.tutor import CALL_RESUMED, Tutor
@@ -110,6 +112,8 @@ class Reply:
     db_turn_id: int | None = None
     heard: int | None = None  # set by barge-in: how many sentences the learner heard
     client_latency_ms: float | None = None
+    # Roleplay: Aria closes the scene in this reply (the app hangs up after it).
+    closing: bool = False
 
 
 class ConversationSession:
@@ -166,6 +170,10 @@ class ConversationSession:
         self._analysis = AnswerAnalysis(
             container, self.session_id, USER_ID, self._send, self._conversation_idle
         )
+        # Roleplay: the scene's progress and the goal checks still running.
+        self._scene: Scene | None = None
+        self._goal_tracker: GoalTracker | None = None
+        self._goal_tasks: set[asyncio.Task[None]] = set()
 
     async def run(self) -> None:
         if self._resume_id is not None and not await self._take_over(self._resume_id):
@@ -189,6 +197,10 @@ class ConversationSession:
                     "output": self._c.tts is not None,
                     "input_sample_rate": STT_SAMPLE_RATE,
                     "output_sample_rate": TTS_SAMPLE_RATE,
+                },
+                "roleplay": {
+                    "hint_after_s": self._c.settings.roleplay_hint_after_s,
+                    "end_after_s": self._c.settings.roleplay_end_after_s,
                 },
             }
         )
@@ -310,14 +322,39 @@ class ConversationSession:
             await self._error("session already started")
             return
         store = self._c.store
-        topic, test = msg.topic, msg.test
+        topic, test, scenario_id = msg.topic, msg.test, msg.scenario_id
+        mode: str = msg.mode
         row = await asyncio.to_thread(store.get_session, self.session_id) if self._resumed else None
         if row is not None:
-            topic, test = row.topic, row.is_test
+            topic, test, mode, scenario_id = row.topic, row.is_test, row.mode, row.scenario_id
+        scenario: Scenario | None = None
+        if mode == "roleplay":
+            scenario = scenarios().get(scenario_id or "")
+            if scenario is None:
+                await self._error("Unknown roleplay scenario.", code="unknown_scenario")
+                return
+            topic = None
+        if row is not None:
             await asyncio.to_thread(store.reopen_session, self.session_id)
         else:
-            await asyncio.to_thread(store.create_session, self.session_id, topic, test, msg.origin)
+            await asyncio.to_thread(
+                store.create_session,
+                self.session_id,
+                topic,
+                test,
+                msg.origin,
+                mode,
+                scenario.id if scenario else None,
+            )
         self._analysis.update_profile = not test
+        if scenario is not None:
+            self._scene = Scene(
+                scenario,
+                met=row.goals_met.split(",") if row is not None and row.goals_met else [],
+                twist_used=row.twist_used if row is not None else False,
+            )
+            if self._c.goals_llm is not None:
+                self._goal_tracker = GoalTracker(self._c.goals_llm, scenario, self._c.persona.name)
         s = self._c.settings
         states = await asyncio.to_thread(store.skill_states, USER_ID)
         profile = profile_summary(states)
@@ -331,6 +368,7 @@ class ConversationSession:
             session_id=self.session_id,
             first_token_timeout=s.tutor_first_token_timeout_s,
             on_summary=self._store_history_summary,
+            scene=self._scene,
         )
         note: str | None = None
         if row is not None:
@@ -344,9 +382,21 @@ class ConversationSession:
             note = None if last == "user" else CALL_RESUMED
         log.info(
             "session resumed" if row is not None else "session started",
-            extra={"topic": topic, "profile": profile is not None, "test": test},
+            extra={
+                "mode": mode,
+                "scenario": scenario.id if scenario else None,
+                "topic": topic,
+                "profile": profile is not None,
+                "test": test,
+            },
         )
-        if msg.reply:
+        if self._scene is not None:
+            await self._send(self._scene.update())
+        if not msg.reply:
+            return
+        if scenario is not None and row is None:
+            self._start_reply(TurnTiming(), scripted=scenario.opening_line)
+        else:
             self._start_reply(TurnTiming(), note)
 
     async def _store_history_summary(self, summary: str, upto: int) -> None:
@@ -569,6 +619,40 @@ class ConversationSession:
         if self._answer_tutor_text is not None:
             tutor_text, self._answer_tutor_text = self._answer_tutor_text, None
         self._analysis.submit(parts, tutor_text, after)
+        if parts and self._goal_tracker is not None:
+            task = asyncio.create_task(self._track_goals(parts, tutor_text))
+            self._goal_tasks.add(task)
+            task.add_done_callback(self._goal_tasks.discard)
+
+    async def _track_goals(self, parts: list[AnswerPart], tutor_text: str) -> None:
+        """Roleplay: checks which pending goals the answer reached (in parallel with
+        Aria's reply) and tells the app."""
+        assert self._scene is not None and self._goal_tracker is not None
+        turn_id_var.set(None)  # a background check, not part of the reply's turn
+        scene = self._scene
+        answer = " ".join(p.text for p in parts)
+        ctx = CallContext(session_id=self.session_id, turn_idx=parts[-1].turn_idx)
+        try:
+            met = await self._goal_tracker.check(tutor_text, answer, scene.pending(), ctx)
+        except Exception as exc:
+            log.warning("goal check failed", extra={"error": str(exc)})
+            return
+        new = scene.mark(met)
+        if not new:
+            return
+        log.info(
+            "goals met",
+            extra={"goals": new, "met": len(scene.met), "of": len(scene.scenario.goals)},
+        )
+        await asyncio.to_thread(
+            self._c.store.set_scene_state, self.session_id, scene.met, scene.twist_used
+        )
+        with contextlib.suppress(Exception):
+            await self._send(scene.update())
+
+    async def _wait_for_goals(self, timeout_s: float) -> None:
+        if self._goal_tasks:
+            await asyncio.wait(set(self._goal_tasks), timeout=timeout_s)
 
     def _take_back_answer(self) -> None:
         """The learner talked over a reply they heard none of: they are still answering."""
@@ -583,12 +667,13 @@ class ConversationSession:
     async def _finish_call(self) -> None:
         """On hang-up: analyze the last answer, wait a little for pending analyses and
         send the session summary."""
-        if self._tutor is None or not self._analysis.enabled:
+        if self._tutor is None or not (self._analysis.enabled or self._scene is not None):
             return
         self._cancel_hold()
         await self._cancel_reply()
         self._hand_over_answer(None, self._last_reply_heard())
-        await self._analysis.drain(self._c.settings.summary_wait_s)
+        wait_s = self._c.settings.summary_wait_s
+        await asyncio.gather(self._analysis.drain(wait_s), self._wait_for_goals(wait_s))
         store = self._c.store
         errors, observations, fluency, row = await asyncio.gather(
             asyncio.to_thread(store.session_errors, self.session_id),
@@ -599,7 +684,22 @@ class ConversationSession:
         # Counted in the database: a resumed call includes the answers before the cut.
         answers = row.answers if row is not None else self._analysis.answers
         summary = session_summary(errors, observations, fluency, answers)
+        if self._scene is not None:
+            summary["roleplay"] = await self._roleplay_summary(self._scene)
         await self._send({"type": "session.summary", **summary})
+
+    async def _roleplay_summary(self, scene: Scene) -> dict[str, Any]:
+        """Goals met and pending, and the scene's useful phrases the learner never said."""
+        turns = await asyncio.to_thread(self._c.store.turns, self.session_id)
+        said = " ".join(t.text for t in turns if t.role == "user")
+        s = scene.scenario
+        return {
+            "scenario_id": s.id,
+            "title_es": s.title_es,
+            "complete": scene.complete,
+            "goals": [{"id": g.id, "es": g.es, "met": g.id in scene.met} for g in s.goals],
+            "phrases": [p.model_dump() for p in unused_phrases(s, said)],
+        }
 
     async def _client_metrics(self, msg: ClientMetrics) -> None:
         reply = self._replies.get(msg.turn_id)
@@ -613,16 +713,29 @@ class ConversationSession:
 
     # --- tutor reply --------------------------------------------------------
 
-    def _start_reply(self, timing: TurnTiming, note: str | None = None) -> None:
+    def _start_reply(
+        self, timing: TurnTiming, note: str | None = None, scripted: str | None = None
+    ) -> None:
+        """`note`: an app note for this reply only. `scripted`: say this text instead
+        of asking the model (a roleplay's opening line)."""
+        if note is None and self._scene is not None:
+            note = self._scene.take_note()  # the twist or the wrap-up, when it is due
         self._generating = True
         self._learner_since_reply.clear()
         idx = self._take_turn_idx()
         heard_before = self._last_reply_heard()
-        self._reply_task = asyncio.create_task(self._reply(Reply(idx), timing, note))
+        reply = Reply(idx, closing=self._scene is not None and self._scene.closing)
+        self._reply_task = asyncio.create_task(self._reply(reply, timing, note, scripted))
         # Analyzed once this reply is synthesized, with what Aria had said as context.
         self._hand_over_answer(self._reply_task, heard_before)
 
-    async def _reply(self, reply: Reply, timing: TurnTiming, note: str | None = None) -> None:
+    async def _reply(
+        self,
+        reply: Reply,
+        timing: TurnTiming,
+        note: str | None = None,
+        scripted: str | None = None,
+    ) -> None:
         assert self._tutor is not None
         idx = reply.idx
         self._replies[idx] = reply
@@ -637,7 +750,12 @@ class ConversationSession:
             else None
         )
         try:
-            async for sentence in self._tutor.respond(None, ctx, note):
+            sentences = (
+                self._tutor.say(scripted)
+                if scripted is not None
+                else self._tutor.respond(None, ctx, note)
+            )
+            async for sentence in sentences:
                 if timing.llm_first_sentence_ms is None:
                     timing.llm_first_sentence_ms = _ms_since(llm_start)
                 reply.sentences.append(sentence)
@@ -671,7 +789,10 @@ class ConversationSession:
             if reply.sentences:
                 await asyncio.to_thread(self._save_assistant_turn, reply, ctx, timing)
             with contextlib.suppress(Exception):
-                await self._send({"type": "tutor.turn_end", "turn_id": idx})
+                end: dict[str, Any] = {"type": "tutor.turn_end", "turn_id": idx}
+                if reply.closing:
+                    end["closing"] = True
+                await self._send(end)
 
     async def _speak(
         self, idx: int, queue: asyncio.Queue[Sentence | None], timing: TurnTiming

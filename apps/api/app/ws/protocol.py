@@ -8,14 +8,19 @@ MAX_USER_TEXT = 1000
 
 
 Origin = Literal["pc", "lan", "tailnet", "other"]
+Mode = Literal["free", "roleplay"]
 
 
 class SessionStart(BaseModel):
     """Starts the call. When the socket was opened with `?resume=<session_id>`, the
-    call continues instead: `topic` and `test` come from the stored session."""
+    call continues instead: mode, topic, scenario and `test` come from the stored
+    session."""
 
     type: Literal["session.start"]
+    # "free": talk about `topic` (or anything); "roleplay": act out `scenario_id`.
+    mode: Mode = "free"
     topic: Annotated[str | None, Field(max_length=200)] = None
+    scenario_id: Annotated[str | None, Field(max_length=64)] = None
     # A benchmark or test run: it must not change the learner's profile.
     test: bool = False
     # Where the browser opened the app (latency by origin in the metrics).

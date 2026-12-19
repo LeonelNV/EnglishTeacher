@@ -475,3 +475,48 @@ Sin dependencias nuevas: la hoja deslizable mide unas 150 líneas.
 **Bug encontrado en la prueba.** Cerrada, la hoja se desplazaba por debajo de su contenedor y tapaba *Mute*: el toque no llegaba al botón. El contenedor ahora recorta lo que sobresale (`overflow-hidden`).
 
 **Ajuste tras la prueba en el iPhone** (pedido del aprendiz): debajo de Aria quedaba un hueco blanco entre su cuerpo y el borde del círculo. Ahora, dentro del círculo, Aria se ve 20 % más grande y 5 % más abajo, y el borde corta su cuerpo. Solo se recorta la mitad de abajo: con el círculo completo se habrían cortado los signos de "confused" y "surprised", que se salen a los lados. Se revisaron las 15 poses una por una.
+
+## Fase 3a (modos de llamada y roleplay)
+
+**Qué se hizo:**
+
+- *Modos.* La pantalla de inicio tiene dos tarjetas: *Free talk* (como antes, con tema opcional) y *Roleplay*. La de lecciones llega en la Fase 4. La app recuerda el último modo y escenario.
+- *Prompts.* `tutor.md` quedó como base común; lo propio de cada modo vive en `prompts/modes/free.md` y `prompts/modes/roleplay.md`. El texto de la plática libre es el mismo de antes, solo cambió de archivo.
+- *8 escenarios* en YAML: restaurante, cafetería, check-in en el aeropuerto, hotel, farmacia, devolución en una tienda, entrevista de trabajo de TI y compañero de trabajo nuevo. Cada uno tiene 4 objetivos con 1 o 2 frases útiles traducidas y 2 complicaciones posibles.
+- *Durante la escena.* En el celular, una píldora *Goals 2/4* arriba que se abre con la lista, y un botón *Hint* junto a *Mute*, *Type* y *Hang up*. En la computadora, los objetivos a la izquierda de Aria y la pista a la derecha, para no quitarle espacio a la transcripción.
+- *Seguimiento de objetivos* con una llamada aparte al modelo del analizador, en paralelo con la respuesta de Aria. Cuesta unos $0.00016 por respuesta y tarda ~0.75 s, sin sumar latencia.
+- *Resumen de roleplay:* objetivos cumplidos y pendientes, y frases útiles que no se usaron.
+- `pyyaml` pasó de dependencia de desarrollo a dependencia de la API (ya estaba en el lock; no se agregó nada nuevo).
+
+**Decisiones:**
+
+- La primera línea de cada escena sale del YAML y no del LLM: la escena empieza sin espera y siempre igual.
+- El seguimiento corre en paralelo y no antes de la respuesta, para no sumar ~0.75 s a cada turno. El costo es que la nota de cierre llega una respuesta después de cumplir el último objetivo.
+- Los textos de la interfaz siguen en inglés (*Goals*, *Hint*, *Scene complete*), como el resto de la app. Lo que está en español (objetivos, papel del aprendiz, traducciones) vive en los YAML, no en el código.
+
+**Prueba E2E** (Edge emulando un iPhone por Tailscale, con Gemini real; después, la computadora a 1280 y 800 px). Todas pasaron:
+
+- Inicio: dos tarjetas de modo, 8 escenarios, el elegido muestra papel y objetivos, *Start scene* se ve sin desplazarse. Nada se sale de lo ancho y todo control mide al menos 44×44 px.
+- La escena empieza con la línea del YAML, sin llamada al LLM.
+- La pista automática apareció a los 8.0 s de silencio, con el primer objetivo; el botón *Hint* muestra la siguiente; la pista se quita con la respuesta de Aria.
+- Los 4 objetivos se marcaron uno por uno con las respuestas esperadas, sin falsos positivos, y la píldora pasó a *Scene complete*.
+- El resumen trae los 4 objetivos y la frase que no se usó ("Does it have any onion in it?").
+- En la computadora, el modo y el escenario se recuerdan al recargar.
+
+Conversación de la prueba (aprendiz escrito por el script, Aria real con Gemini):
+
+> **Aria:** Hi there, welcome in! Can I start you off with something to drink?<br>
+> **Aprendiz:** Hi! Can I get a lemonade, please?<br>
+> **Aria:** Coming right up! Are you ready to order some food, or do you need a couple more minutes with the menu?<br>
+> **Aprendiz:** What comes with the burger? Does it have onion?<br>
+> **Aria:** It comes with lettuce, tomato, and a side of fries. Do you want me to tell the kitchen to hold the onions on that?<br>
+> **Aprendiz:** Oh okay. Then I'll have the chicken sandwich, please.<br>
+> **Aria:** Oh, I am so sorry about that! We actually just ran out of the chicken sandwich for tonight. What else caught your eye on the menu? *(la complicación, al cumplirse 2 de 4 objetivos)*<br>
+> **Aprendiz:** Could I get the check, please?<br>
+> **Aria:** Sure thing, let me grab that for you right now. Did you save room for any pie, or are we just doing the check tonight? *(aún no sabe que se cumplió el último objetivo: la revisión corre en paralelo)*<br>
+> **Aprendiz:** Thank you so much!<br>
+> **Aria:** You're very welcome! Have a great rest of your night, and drive safe. *(el cierre)*
+
+**Ajuste tras la prueba en el iPhone** (pedido del aprendiz, que probó la cafetería): al despedirse Aria parecía que la llamada iba a terminar, pero seguía abierta. Ahora, con todos los objetivos cumplidos, la llamada termina sola después de que Aria se despide si el aprendiz no dice nada más (`ROLEPLAY_END_AFTER_S`). En la prueba E2E colgó a los 4.0 s, sin tocar *Hang up*. Tras probarlo, el aprendiz pidió bajar la espera de 4 s a 2 s.
+
+La medición formal (8 escenarios, aprendiz con guion, exactitud de los objetivos y si Aria se sale del personaje) es la Fase 3b.

@@ -12,6 +12,7 @@ A voice English tutor with a 2D avatar. You talk to Aria in English as if on a p
 - **Voice call in the browser.** Voice activity detection in the browser, speech to text (faster-whisper `small.en`, with a second pass by `large-v3-turbo` when it is unsure of a word, which catches names and Spanish words), a streaming LLM tutor, and text to speech (Kokoro) one sentence at a time. You can interrupt Aria (barge-in), and she waits when your sentence sounds unfinished ("so right now I'm... uh...").
 - **An avatar that reacts.** Aria listens, nods during your pauses, thinks, and talks with the emotion the tutor wrote for each sentence (`[happy]`, `[curious]`, `[surprised]`…).
 - **Corrections without interrupting.** Each answer is transcribed again with a more literal Whisper model and analyzed in the background. The correction shows up under your message with a short explanation in Spanish. When you hang up, you get a summary of the call.
+- **Roleplay.** Eight real-life scenes (a restaurant, airport check-in, a pharmacy, an IT job interview…), each with goals to reach. Aria plays her role without stepping out of it, brings in a complication halfway through and closes the scene once every goal is met. A goal checklist fills in as you talk; if you get stuck, a hint shows a useful phrase with its Spanish translation.
 - **A learning profile.** A score per skill (verb tenses, prepositions, word order…) moves up or down with every answer. Aria gets your weakest skills at the start of each call and works them into the conversation.
 - **Measured, not guessed.** Latency for every stage of every turn, LLM cost per call with a hard spending cap, and an evaluation set for the analyzer.
 - **Swappable LLM providers.** Gemini or any OpenAI-compatible API, Ollama (local), Amazon Bedrock, or Claude. The tutor and the analyzer are configured separately.
@@ -205,7 +206,8 @@ apps/
     app/providers/   LLM, STT (faster-whisper) and TTS (Kokoro)
     app/services/    tutor, sentence parser, LLM client, pricing, analyzer, fluency, profile
     app/ws/          WebSocket session (voice pipeline, barge-in), analysis and protocol
-    app/prompts/     prompts in Markdown (tutor, history summary, analyzer)
+    app/prompts/     prompts in Markdown (tutor and one per mode, history summary, analyzer, goals)
+    app/scenarios/   roleplay scenes in YAML (roles, goals, useful phrases, twists)
     scripts/         tutor and voice benchmarks, STT and analyzer evaluation, profile cleanup
     eval/            analyzer evaluation set and the providers to compare
   web/   React 19 · Vite · TypeScript strict · Tailwind 4 · ESLint · Prettier · Vitest
@@ -251,7 +253,8 @@ The [v2 plan](PLAN_V2.md) (in Spanish) adds call modes and the phone app:
 - [x] **1. Remote access and installable app:** Tailscale HTTPS, web app manifest, icons, service worker for the app shell.
 - [x] **2a. Calls that survive the phone:** pause in the background and continue, automatic reconnection, screen wake lock, audio unlock, latency by origin, speech model cached and compressed.
 - [x] **2b. Mobile-first layout:** call buttons in thumb reach, transcript and corrections in a bottom sheet, a tab bar, and tables that become cards on a phone.
-- [ ] **3. Call modes and roleplay:** mode selector, prompts per mode, 8 scenarios with goals.
+- [x] **3a. Call modes and roleplay:** mode selector, prompts per mode, 8 scenes with goals, hints and a roleplay summary.
+- [ ] **3b. Roleplay evaluation:** scripted runs of the 8 scenes, goal-tracking accuracy, metrics by mode.
 - [ ] **4. Lessons:** built from your own mistakes, spoken drills, spaced review.
 - [ ] **5. Polish and release.**
 

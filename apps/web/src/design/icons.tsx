@@ -102,3 +102,19 @@ export function ChevronIcon({ className = 'h-5 w-5' }: { className?: string }) {
     </Stroke>
   )
 }
+
+export function HintIcon({ className = 'h-6 w-6' }: { className?: string }) {
+  return (
+    <Stroke className={className}>
+      <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3" />
+    </Stroke>
+  )
+}
+
+export function CheckIcon({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <Stroke className={className}>
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </Stroke>
+  )
+}

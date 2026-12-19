@@ -71,6 +71,14 @@ export interface CallState {
   pauseReason: PauseReason | null
   /** Current automatic reconnection attempt (1, 2, …) while `reconnecting`. */
   reconnectAttempt: number
+  /** Roleplay: the goals met so far (null: not a roleplay, or no update yet). */
+  goals: { met: string[]; complete: boolean } | null
+  /** Roleplay: seconds of silence after Aria's turn before a hint shows (0: never). */
+  hintAfterS: number
+  /** Roleplay: the latest reply in which Aria said goodbye at the end of the scene. */
+  closingTurn: number | null
+  /** Roleplay: seconds of silence after that goodbye before the call ends (0: never). */
+  endAfterS: number
 }
 
 export type CallAction =
@@ -109,6 +117,10 @@ export const initialCallState: CallState = {
   summary: null,
   pauseReason: null,
   reconnectAttempt: 0,
+  goals: null,
+  hintAfterS: 0,
+  closingTurn: null,
+  endAfterS: 0,
 }
 
 export function callPhase(state: CallState): CallPhase {
@@ -116,6 +128,25 @@ export function callPhase(state: CallState): CallPhase {
   if (state.tutorAudio) return 'speaking'
   if (state.waitingForTutor) return 'thinking'
   return 'listening'
+}
+
+/**
+ * True while the call should end by itself: Aria said goodbye at the end of a roleplay
+ * scene, her goodbye finished playing and the learner is silent (CallPage hangs up after
+ * `endAfterS` of this).
+ */
+export function sceneEnding(state: CallState): boolean {
+  if (state.closingTurn === null || state.endAfterS <= 0 || state.status !== 'active') {
+    return false
+  }
+  const last = state.entries.at(-1)
+  return (
+    last?.kind === 'tutor' &&
+    last.turnId === state.closingTurn &&
+    last.done &&
+    state.pendingSends === 0 &&
+    callPhase(state) === 'listening'
+  )
 }
 
 /** Each analyzed answer, keyed by its last learner turn (where its corrections go). */
@@ -236,6 +267,8 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
         pauseReason: null,
         reconnectAttempt: 0,
         error: null,
+        hintAfterS: msg.roleplay?.hint_after_s ?? 0,
+        endAfterS: msg.roleplay?.end_after_s ?? 0,
         // A resumed call: Aria speaks first (welcome back, or her answer).
         waitingForTutor: msg.resumed ? true : state.waitingForTutor,
       }
@@ -279,6 +312,7 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
         // A reply interrupted by a new message ends before that message's transcript
         // arrives: keep waiting for the reply to the new message.
         waitingForTutor: state.pendingSends > 0,
+        closingTurn: msg.closing ? msg.turn_id : state.closingTurn,
         entries: state.entries.map((e) =>
           e.kind === 'tutor' && e.turnId === msg.turn_id ? { ...e, done: true } : e,
         ),
@@ -295,6 +329,8 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
     case 'session.summary': {
       return { ...state, summary: msg }
     }
+    case 'goals.update':
+      return { ...state, goals: { met: msg.met, complete: msg.complete } }
     case 'ping':
       return state // answered by VoiceCall
     case 'error':

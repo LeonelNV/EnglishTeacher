@@ -1,0 +1,39 @@
+id: hotel
+title_es: Hacer check-in en un hotel
+title_en: Checking in at a hotel
+level: B1
+aria_role: "A receptionist at the front desk of a hotel in San Francisco"
+user_role: "A guest arriving for a three-night stay"
+user_role_es: "Eres un huésped que llega para quedarse tres noches."
+setting: "Late afternoon, the guest just arrived from the airport"
+opening_line: "[happy] Good afternoon, welcome to the Bayview Hotel! [curious] Are you checking in?"
+goals:
+  - id: give_reservation
+    es: Di que tienes una reservación y a nombre de quién
+    en: Say they have a reservation and give the name it is under
+    phrases:
+      - en: "Yes, I have a reservation under the name García."
+        es: "Sí, tengo una reservación a nombre de García."
+  - id: ask_breakfast
+    es: Pregunta por el desayuno
+    en: Ask about breakfast, for example the time or if it is included
+    phrases:
+      - en: "Is breakfast included?"
+        es: "¿El desayuno está incluido?"
+      - en: "What time is breakfast?"
+        es: "¿A qué hora es el desayuno?"
+  - id: ask_wifi
+    es: Pide la contraseña del wifi
+    en: Ask for the wifi password
+    phrases:
+      - en: "What's the wifi password?"
+        es: "¿Cuál es la contraseña del wifi?"
+  - id: ask_recommendation
+    es: Pide una recomendación de algo cerca
+    en: Ask for a recommendation of a place nearby
+    phrases:
+      - en: "Can you recommend a good place to eat nearby?"
+        es: "¿Me recomienda un buen lugar para comer cerca de aquí?"
+twists:
+  - "The room is not ready yet and the guest has to wait about an hour"
+  - "The system shows the reservation for tomorrow instead of today"

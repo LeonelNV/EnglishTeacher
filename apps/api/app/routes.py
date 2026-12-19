@@ -11,6 +11,7 @@ from fastapi import APIRouter, Query, Request
 from app.services.container import Container
 from app.services.metrics import metrics_view
 from app.services.profile import profile_view
+from app.services.scenarios import scenarios
 
 router = APIRouter(prefix="/api")
 
@@ -47,3 +48,9 @@ def metrics(
     guard = container.budget
     view["budget"] = {"spent_usd": round(guard.spent(), 6), "limit_usd": guard.limit_usd}
     return view
+
+
+@router.get("/scenarios")
+def list_scenarios() -> list[dict[str, Any]]:
+    """Roleplay scenes for the start screen: title, level, goals and hint phrases."""
+    return [s.public() for s in scenarios().values()]

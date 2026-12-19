@@ -12,6 +12,7 @@ from app.logging_config import turn_id_var
 from app.providers.llm import ChatMessage
 from app.services.llm_client import CallContext, LLMClient
 from app.services.prompts import render_prompt
+from app.services.roleplay import Scene
 from app.services.sentence_parser import Sentence, SentenceParser
 
 log = logging.getLogger(__name__)
@@ -65,9 +66,12 @@ class Tutor:
         session_id: str | None = None,
         first_token_timeout: float = 0,
         on_summary: Callable[[str, int], Awaitable[None]] | None = None,
+        scene: Scene | None = None,
     ) -> None:
         """`on_summary(summary, upto)`: called after each rolling-summary update, so it
-        can be stored and a resumed call keeps its memory (see `restore`)."""
+        can be stored and a resumed call keeps its memory (see `restore`).
+        `scene`: a roleplay call (its prompt follows the goals as they are met);
+        None: free talk about `topic`."""
         self._llm = llm
         self._summarizer = summarizer
         self._persona = persona
@@ -77,6 +81,7 @@ class Tutor:
         self._session_id = session_id
         self._first_token_timeout = first_token_timeout
         self._on_summary = on_summary
+        self._scene = scene
         self.history: list[HistoryEntry] = []
         self.summary = ""
         self._summarized_upto = 0  # history[:_summarized_upto] is covered by `summary`
@@ -85,12 +90,17 @@ class Tutor:
     # --- prompt -----------------------------------------------------------
 
     def system_prompt(self) -> str:
+        if self._scene is not None:
+            mode = self._scene.prompt()
+        else:
+            topic = f"The learner chose: {self._topic}." if self._topic else "Free conversation."
+            mode = render_prompt("modes/free", TOPIC=topic)
         return render_prompt(
             "tutor",
             CHARACTER_NAME=self._persona.name,
             CHARACTER_PERSONA=self._persona.description,
+            MODE=mode.strip(),
             EMOTIONS=", ".join(e.value for e in Emotion),
-            TOPIC=f"The learner chose: {self._topic}." if self._topic else "Free conversation.",
             PROFILE_SUMMARY=self._profile_summary or NO_PROFILE,
             SESSION_SUMMARY=self.summary or "Nothing yet.",
         )
@@ -153,6 +163,20 @@ class Tutor:
                     self.history[i].content = ""
                 return
 
+    async def say(self, text: str) -> AsyncIterator[Sentence]:
+        """A scripted reply (a roleplay's opening line, with emotion tags): streamed and
+        stored like `respond`'s, without calling the model."""
+        parser = SentenceParser()
+        delivered: list[Sentence] = []
+        try:
+            for sentence in [*parser.feed(text), *parser.flush()]:
+                delivered.append(sentence)
+                yield sentence
+        finally:
+            if delivered:
+                content = " ".join(s.tagged for s in delivered)
+                self.history.append(HistoryEntry("assistant", content))
+
     async def respond(
         self, user_text: str | None, ctx: CallContext | None = None, note: str | None = None
     ) -> AsyncIterator[Sentence]:
@@ -166,14 +190,14 @@ class Tutor:
         `first_token_timeout` is retried as is (hosted models occasionally stall for
         10-20 s before answering). If nothing comes, Aria says FALLBACK_REPLY.
 
-        `note`: an app note for this reply only (e.g. CALL_RESUMED), sent as the last
-        user message and not kept in the history.
+        `note`: an app note for this reply only (e.g. CALL_RESUMED, a roleplay twist),
+        sent after the last user message and not kept in the history.
         """
         if user_text is not None:
             self.add_user_message(user_text)
         messages = self.build_messages()
         if note is not None:
-            messages.append({"role": "user", "content": note})
+            messages = _with_note(messages, note)
         delivered: list[Sentence] = []
         try:
             for attempt in range(1 + EMPTY_REPLY_RETRIES):
@@ -276,13 +300,17 @@ async def _first_token_guard(stream: AsyncIterator[str], limit_s: float) -> Asyn
         yield delta
 
 
-def _with_nudge(messages: list[ChatMessage]) -> list[ChatMessage]:
-    """The same request with EMPTY_REPLY_NUDGE after the learner's last message (appended
-    to it: some APIs refuse two user messages in a row)."""
+def _with_note(messages: list[ChatMessage], note: str) -> list[ChatMessage]:
+    """The same request with `note` after the last message: appended to it when it is
+    the learner's (some APIs refuse two user messages in a row)."""
     last = messages[-1]
     if last["role"] != "user":
-        return [*messages, {"role": "user", "content": EMPTY_REPLY_NUDGE}]
-    if EMPTY_REPLY_NUDGE in last["content"]:
+        return [*messages, {"role": "user", "content": note}]
+    if note in last["content"]:
         return messages
-    nudged: ChatMessage = {"role": "user", "content": f"{last['content']}\n\n{EMPTY_REPLY_NUDGE}"}
-    return [*messages[:-1], nudged]
+    return [*messages[:-1], {"role": "user", "content": f"{last['content']}\n\n{note}"}]
+
+
+def _with_nudge(messages: list[ChatMessage]) -> list[ChatMessage]:
+    """The same request with EMPTY_REPLY_NUDGE after the learner's last message."""
+    return _with_note(messages, EMPTY_REPLY_NUDGE)

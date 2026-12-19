@@ -101,6 +101,13 @@ class Settings(BaseSettings):
     # round trip (metrics by origin). It also keeps idle connections alive. 0 = off.
     ping_interval_s: float = 5.0
 
+    # Roleplay: show a hint after this many seconds of silence once Aria finished
+    # speaking (0 = only when the learner asks for one).
+    roleplay_hint_after_s: float = 8.0
+    # Roleplay: once Aria said goodbye at the end of the scene, the call ends by itself
+    # after this many seconds of silence (0 = the learner hangs up).
+    roleplay_end_after_s: float = 2.0
+
     # Infra
     database_url: str = "sqlite:///./data/tutor.db"
     log_level: str = "INFO"

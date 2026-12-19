@@ -1,0 +1,41 @@
+id: job_interview_it
+title_es: Entrevista de trabajo (TI)
+title_en: IT job interview
+level: B2
+aria_role: "An engineering manager interviewing candidates for a software developer job at a mid-size tech company in Austin, over a video call"
+user_role: "A candidate for the software developer job"
+user_role_es: "Eres un candidato a un puesto de desarrollador de software."
+setting: "A first-round interview, friendly but professional"
+opening_line: "[happy] Hi, thanks for joining the call! [curious] To start, could you tell me a little about yourself?"
+goals:
+  - id: introduce_experience
+    es: Preséntate y habla de tu experiencia
+    en: Introduce themselves and talk about their work experience
+    phrases:
+      - en: "I've been working as a developer for three years."
+        es: "Llevo tres años trabajando como desarrollador."
+  - id: describe_project
+    es: Describe un proyecto en el que trabajaste
+    en: Describe a project they worked on
+    phrases:
+      - en: "One project I'm proud of is..."
+        es: "Un proyecto del que estoy orgulloso es..."
+      - en: "I was in charge of the backend."
+        es: "Yo estaba a cargo del backend."
+  - id: solve_problem
+    es: Explica cómo resolviste un problema difícil
+    en: Explain how they solved a difficult problem
+    phrases:
+      - en: "The main challenge was..."
+        es: "El reto principal fue..."
+      - en: "In the end, we fixed it by..."
+        es: "Al final, lo arreglamos..."
+  - id: ask_about_team
+    es: Haz una pregunta sobre el equipo o el puesto
+    en: Ask a question about the team or the job
+    phrases:
+      - en: "What does a typical day look like for the team?"
+        es: "¿Cómo es un día normal para el equipo?"
+twists:
+  - "The manager asks about a technology the candidate hasn't mentioned and may not know"
+  - "The manager asks about the candidate's salary expectations"
