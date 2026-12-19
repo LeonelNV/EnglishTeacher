@@ -166,11 +166,13 @@ class FakeTTS:
         self.delay = delay
         self.fail_on = fail_on
         self.spoken: list[str] = []
+        self.speeds: list[float] = []
 
-    async def synthesize(self, text: str) -> bytes:
+    async def synthesize(self, text: str, speed: float = 1.0) -> bytes:
         if self.delay:
             await asyncio.sleep(self.delay)
         if self.fail_on is not None and self.fail_on in text:
             raise RuntimeError("tts exploded")
         self.spoken.append(text)
+        self.speeds.append(speed)
         return b"\x01\x00" * len(text)

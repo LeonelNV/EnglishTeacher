@@ -15,16 +15,27 @@ from app.main import create_app
 from app.providers.llm import ChatMessage
 from app.services.container import Container, build_container
 from app.services.roleplay import TWIST_NOTE, WRAP_UP_NOTE, GoalTracker, Scene
-from app.services.scenarios import SCENARIOS_DIR, load_scenarios, scenarios, unused_phrases
+from app.services.scenarios import (
+    LEVELS,
+    LEVELS_FILE,
+    SCENARIOS_DIR,
+    level_settings,
+    load_levels,
+    load_scenarios,
+    scenarios,
+    unused_phrases,
+)
 from app.services.sentence_parser import SentenceParser
 from app.services.tutor import Persona, Tutor
-from tests.fakes import FakeProvider, make_client, make_settings
+from tests.fakes import FakeProvider, FakeSTT, FakeTTS, make_client, make_settings
 
 REPLY = "[happy] Sure thing! [curious] Anything else?"
 
 
 def restaurant() -> Scene:
-    return Scene(scenarios()["restaurant"])
+    """The restaurant at B1: its 4 goals are order_drink, ask_ingredient, order_main
+    and ask_bill."""
+    return Scene(scenarios()["restaurant"].at("B1"))
 
 
 # --- scenarios ----------------------------------------------------------------
@@ -42,8 +53,9 @@ def test_the_eight_scenarios_load() -> None:
         "job_interview_it",
         "new_coworker",
     }
-    levels = [s.level for s in found.values()]
-    assert levels == sorted(levels)  # easiest first on the start screen
+    for scenario in found.values():
+        # Each level adds a goal: 3 at A2 up to 6 at C1.
+        assert [len(scenario.at(lvl).goals) for lvl in LEVELS] == [3, 4, 5, 6], scenario.id
 
 
 @pytest.mark.parametrize("scenario_id", sorted(load_scenarios()))
@@ -103,7 +115,7 @@ def test_wrap_up_once_every_goal_is_met() -> None:
 
 
 def test_a_restored_scene_keeps_its_progress() -> None:
-    scenario = scenarios()["restaurant"]
+    scenario = scenarios()["restaurant"].at("B1")
     done = Scene(scenario, met=["ask_bill", "order_drink", "ask_bill", "gone"], twist_used=True)
     assert done.met == ["ask_bill", "order_drink"]
     assert [g.id for g in done.pending()] == ["ask_ingredient", "order_main"]
@@ -214,10 +226,11 @@ def answer(ws: WebSocketTestSession, text: str) -> list[dict[str, Any]]:
     return messages
 
 
-def test_ready_says_when_to_show_a_hint(client: TestClient) -> None:
+def test_ready_says_when_to_end_a_finished_scene(client: TestClient) -> None:
     with client.websocket_connect("/ws/session") as ws:
         ready = ws.receive_json()
-    assert ready["roleplay"] == {"hint_after_s": 8.0, "end_after_s": 2.0}
+    # When to show a hint depends on the level: it comes with the scenes.
+    assert ready["roleplay"] == {"end_after_s": 2.0}
 
 
 def test_roleplay_opens_with_the_scripted_line_without_the_model(
@@ -344,8 +357,126 @@ def test_free_mode_is_unchanged(client: TestClient, provider: FakeProvider) -> N
 
 def test_scenarios_endpoint_lists_cards_with_goals_and_hints(client: TestClient) -> None:
     body = client.get("/api/scenarios").json()
-    assert len(body) == 8
-    first = body[0]
-    assert set(first) == {"id", "title_es", "title_en", "level", "user_role_es", "goals"}
-    assert set(first["goals"][0]) == {"id", "es", "en", "phrases"}
+    assert body["levels"] == [
+        {"id": "A2", "hint_after_s": 6.0},
+        {"id": "B1", "hint_after_s": 8.0},
+        {"id": "B2", "hint_after_s": 10.0},
+        {"id": "C1", "hint_after_s": 15.0},
+    ]
+    assert len(body["scenarios"]) == 8
+    first = body["scenarios"][0]
+    assert set(first) == {"id", "title_es", "title_en", "user_role_es", "goals"}
+    assert set(first["goals"][0]) == {"id", "es", "en", "phrases", "from"}
+    assert {g["from"] for g in first["goals"]} == {"A2", "B1", "B2", "C1"}
     assert "aria_role" not in first  # what Aria is told stays on the server
+
+
+# --- levels -------------------------------------------------------------------
+
+
+def test_a_scene_at_a_level_has_that_levels_goals() -> None:
+    scene = scenarios()["restaurant"]
+    assert [g.id for g in scene.at("A2").goals] == ["order_drink", "order_main", "ask_bill"]
+    c1 = [g.id for g in scene.at("C1").goals]
+    assert c1 == [
+        "order_drink",
+        "ask_ingredient",
+        "order_main",
+        "special_request",
+        "complain_politely",
+        "ask_bill",
+    ]
+    assert len(scene.goals) == 6  # the scene itself keeps every goal
+
+
+def test_levels_must_be_a2_to_c1_in_order(tmp_path: Path) -> None:
+    source = LEVELS_FILE.read_text("utf-8")
+    broken = tmp_path / "levels.yaml"
+    broken.write_text(source.split("\nC1:")[0], encoding="utf-8")  # no C1
+    with pytest.raises(ValueError, match="expected levels A2, B1, B2, C1"):
+        load_levels(broken)
+
+
+def test_the_prompt_tells_aria_the_level() -> None:
+    from app.services.scenarios import levels
+
+    scene = Scene(scenarios()["restaurant"].at("A2"), level=levels()["A2"])
+    prompt = scene.prompt()
+    assert "The learner chose level A2 for this scene. Use short, simple sentences" in prompt
+    assert "Ask what is in one of the dishes" not in prompt  # a B1 goal
+
+
+def test_a_roleplay_at_a2_has_its_goals_voice_and_level(tmp_path: Path) -> None:
+    provider = FakeProvider(default=REPLY)
+    provider.json_replies = [goals_json("order_drink")]
+    tts = FakeTTS()
+    container = build_container(
+        make_settings(tmp_path),
+        provider_factory=lambda *a, **k: provider,
+        speech=lambda _settings: (FakeSTT(), tts),
+    )
+    with TestClient(create_app(container)) as client:
+        with client.websocket_connect("/ws/session") as ws:
+            session_id = ws.receive_json()["session_id"]
+            ws.send_json(
+                {
+                    "type": "session.start",
+                    "mode": "roleplay",
+                    "scenario_id": "restaurant",
+                    "level": "A2",
+                }
+            )
+            until(ws, "tutor.turn_end")
+            answer(ws, "A lemonade, please.")
+            ws.send_json({"type": "session.pause"})
+        assert tts.speeds and set(tts.speeds) == {0.9}  # A2: Aria talks a little slower
+        system = tutor_calls(provider)[0][0]["content"]
+        assert "learner whose English is at a basic level (A2)" in system
+        assert "The learner chose level A2" in system
+
+        # A resumed call keeps the level, whatever the app sends.
+        with client.websocket_connect(f"/ws/session?resume={session_id}") as ws:
+            ws.receive_json()
+            ws.send_json({"type": "session.start", "level": "C1"})
+            until(ws, "tutor.turn_end")
+            ws.send_json({"type": "session.end"})
+            summary = until(ws, "session.summary")[-1]
+    roleplay = summary["roleplay"]
+    assert roleplay["level"] == "A2"
+    assert [g["id"] for g in roleplay["goals"]] == ["order_drink", "order_main", "ask_bill"]
+    row = container.store.get_session(session_id)
+    assert row is not None and row.level == "A2"
+
+
+def test_an_unknown_level_is_refused(client: TestClient) -> None:
+    with client.websocket_connect("/ws/session") as ws:
+        ws.receive_json()
+        ws.send_json(
+            {"type": "session.start", "mode": "roleplay", "scenario_id": "cafe", "level": "C2"}
+        )
+        error = ws.receive_json()
+    assert error["type"] == "error"
+
+
+def test_free_talk_is_for_an_intermediate_learner(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    with client.websocket_connect("/ws/session") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "session.start"})
+        until(ws, "tutor.turn_end")
+    system = tutor_calls(provider)[0][0]["content"]
+    assert "learner whose English is at an intermediate level (B1)" in system
+    assert "The learner chose level" not in system
+
+
+@pytest.mark.parametrize(("level", "twist_after"), [("A2", 1), ("B1", 2), ("B2", 2), ("C1", 3)])
+def test_the_twist_comes_halfway_rounding_down(level: str, twist_after: int) -> None:
+    settings = level_settings(level)
+    scene = Scene(scenarios()["restaurant"].at(settings.id), level=settings)
+    ids = [g.id for g in scene.scenario.goals]
+    for n, goal in enumerate(ids[:twist_after], 1):
+        scene.mark([goal])
+        note = scene.take_note()
+        assert (note is not None) == (n == twist_after), (level, n)
+    assert note is not None and note.startswith("[Halfway")

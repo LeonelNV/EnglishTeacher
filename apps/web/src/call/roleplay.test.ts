@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest'
 
 import { parseServerMessage } from '../ws/protocol'
 import { callReducer, initialCallState, sceneEnding, type CallState } from './callReducer'
-import { goalProgress, hintAt, parseScenarios, pendingHints, type Scenario } from './roleplay'
+import {
+  atLevel,
+  goalProgress,
+  hintAt,
+  parseCatalog,
+  pendingHints,
+  type Scenario,
+} from './roleplay'
 
 const CAFE: Scenario = {
   id: 'cafe',
   title_es: 'Pedir en una cafetería',
   title_en: 'Ordering at a coffee shop',
-  level: 'A2',
   user_role_es: 'Eres un cliente.',
   goals: [
     {
@@ -16,6 +22,7 @@ const CAFE: Scenario = {
       es: 'Pide un café',
       en: 'Order a coffee',
       phrases: [{ en: 'Can I get a latte?', es: '¿Me da un latte?' }],
+      from: 'A2',
     },
     {
       id: 'ask_price',
@@ -25,6 +32,7 @@ const CAFE: Scenario = {
         { en: 'How much is that?', es: '¿Cuánto es?' },
         { en: 'Can I pay by card?', es: '¿Puedo pagar con tarjeta?' },
       ],
+      from: 'A2',
     },
   ],
 }
@@ -49,20 +57,45 @@ describe('roleplay hints', () => {
   })
 })
 
+describe('levels', () => {
+  const rush = {
+    id: 'in_a_hurry',
+    es: 'Di que tienes prisa',
+    en: 'Say you are in a hurry',
+    phrases: [{ en: "I'm running late.", es: 'Voy tarde.' }],
+    from: 'C1' as const,
+  }
+  const milk = { ...rush, id: 'change_order', from: 'B1' as const }
+  const scene: Scenario = { ...CAFE, goals: [CAFE.goals[0], milk, rush, CAFE.goals[1]] }
+
+  it('keep the goals up to the chosen level, in the scene order', () => {
+    expect(atLevel(scene, 'A2').goals.map((g) => g.id)).toEqual(['order_coffee', 'ask_price'])
+    expect(atLevel(scene, 'B2').goals.map((g) => g.id)).toEqual([
+      'order_coffee',
+      'change_order',
+      'ask_price',
+    ])
+    expect(atLevel(scene, 'C1').goals).toHaveLength(4)
+    expect(goalProgress(atLevel(scene, 'A2'), ['order_coffee'])).toBe('1/2')
+  })
+})
+
 describe('roleplay messages', () => {
-  it('validates the scene list', () => {
-    expect(parseScenarios([CAFE])).toEqual([CAFE])
-    expect(parseScenarios({ cafe: CAFE })).toBeNull()
-    expect(parseScenarios([{ id: 'x' }])).toBeNull()
+  it('validates the scenes and levels', () => {
+    const levels = [{ id: 'A2', hint_after_s: 6 }]
+    expect(parseCatalog({ levels, scenarios: [CAFE] })).toEqual({ levels, scenarios: [CAFE] })
+    expect(parseCatalog([CAFE])).toBeNull()
+    expect(parseCatalog({ levels: [{ id: 'C2' }], scenarios: [CAFE] })).toBeNull()
+    expect(parseCatalog({ levels, scenarios: [{ id: 'x' }] })).toBeNull()
   })
 
-  it('keeps the goals met and the hint delay in the call state', () => {
+  it('keeps the goals met in the call state', () => {
     const ready = parseServerMessage(
       JSON.stringify({
         type: 'session.ready',
         session_id: 's1',
         audio: { input: true, output: true, input_sample_rate: 16000, output_sample_rate: 24000 },
-        roleplay: { hint_after_s: 8 },
+        roleplay: { end_after_s: 2 },
       }),
     )
     const update = parseServerMessage(
@@ -73,7 +106,7 @@ describe('roleplay messages', () => {
     let state = callReducer(initialCallState, { type: 'call.connecting' })
     state = callReducer(state, { type: 'server', msg: ready })
     state = callReducer(state, { type: 'server', msg: update })
-    expect(state.hintAfterS).toBe(8)
+    expect(state.endAfterS).toBe(2)
     expect(state.goals).toEqual({ met: ['order_coffee'], complete: false })
     expect(callReducer(state, { type: 'call.connecting' }).goals).toBeNull()
   })

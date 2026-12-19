@@ -1,7 +1,6 @@
 id: cafe
 title_es: Pedir en una cafetería
 title_en: Ordering at a coffee shop
-level: A2
 aria_role: "A cheerful barista at a small coffee shop in Seattle"
 user_role: "A customer stopping by on the way to work"
 user_role_es: "Eres un cliente que pasa por un café antes del trabajo."
@@ -15,6 +14,7 @@ goals:
       - en: "Can I get a medium latte, please?"
         es: "¿Me da un latte mediano, por favor?"
   - id: change_order
+    from: B1
     es: Pide un cambio en tu bebida (otra leche, sin azúcar...)
     en: Ask for a change to the drink, like another kind of milk or no sugar
     phrases:
@@ -28,6 +28,20 @@ goals:
     phrases:
       - en: "I'll also take a blueberry muffin."
         es: "También voy a llevar un panqué de mora azul."
+  - id: ask_recommendation
+    from: B2
+    es: Pide una recomendación y di qué te gusta
+    en: Ask for a recommendation and say what they like
+    phrases:
+      - en: "What would you recommend? I like things that aren't too sweet."
+        es: "¿Qué me recomienda? Me gustan las cosas no muy dulces."
+  - id: in_a_hurry
+    from: C1
+    es: Explica que tienes prisa y pide con tacto que te atiendan rápido
+    en: Explain that they are in a hurry and ask politely to get their order quickly
+    phrases:
+      - en: "I'm so sorry to ask, but I'm running a bit late. Is there any way you could make mine quickly?"
+        es: "Perdón que le pida esto, pero voy un poco tarde. ¿Habría forma de que hiciera el mío rápido?"
   - id: ask_price
     es: Pregunta cuánto es y paga
     en: Ask how much it is and pay

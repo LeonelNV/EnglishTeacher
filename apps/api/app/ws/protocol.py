@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter
 
+from app.services.scenarios import Level
+
 MAX_USER_TEXT = 1000
 
 
@@ -21,6 +23,8 @@ class SessionStart(BaseModel):
     mode: Mode = "free"
     topic: Annotated[str | None, Field(max_length=200)] = None
     scenario_id: Annotated[str | None, Field(max_length=64)] = None
+    # The roleplay's level (app/levels.yaml); B1 if not given.
+    level: Level | None = None
     # A benchmark or test run: it must not change the learner's profile.
     test: bool = False
     # Where the browser opened the app (latency by origin in the metrics).

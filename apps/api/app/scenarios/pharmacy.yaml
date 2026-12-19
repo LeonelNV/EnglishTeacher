@@ -1,7 +1,6 @@
 id: pharmacy
 title_es: Pedir algo en la farmacia
 title_en: At the pharmacy
-level: B1
 aria_role: "A pharmacist at a drugstore in Toronto"
 user_role: "A tourist who has had a cold for two days"
 user_role_es: "Eres un turista que lleva dos días con gripa."
@@ -29,11 +28,26 @@ goals:
       - en: "How often should I take it?"
         es: "¿Cada cuánto me lo tengo que tomar?"
   - id: ask_side_effects
+    from: B1
     es: Pregunta si da sueño o tiene efectos secundarios
     en: Ask if it makes you sleepy or has side effects
     phrases:
       - en: "Does it make you sleepy?"
         es: "¿Da sueño?"
+  - id: mention_condition
+    from: B2
+    es: "Menciona algo importante para el farmacéutico: una medicina que ya tomas o una alergia"
+    en: Mention something important for the pharmacist, like a medicine they already take or an allergy
+    phrases:
+      - en: "I'm already taking something for my blood pressure. Is that OK?"
+        es: "Ya tomo algo para la presión. ¿No hay problema?"
+  - id: compare_options
+    from: C1
+    es: Pide que te compare dos opciones y que te diga cuál te conviene más y por qué
+    en: Ask the pharmacist to compare two options and say which is better for them and why
+    phrases:
+      - en: "What's the difference between these two? Which would you go for, given that I have to work tomorrow?"
+        es: "¿Qué diferencia hay entre estas dos? ¿Cuál escogería usted, si mañana tengo que trabajar?"
 twists:
   - "The stronger medicine needs a prescription, so the pharmacist suggests a milder one"
   - "The pharmacist asks if the customer is allergic to anything"

@@ -24,6 +24,10 @@ class Emotion(StrEnum):
 ALIASES: dict[str, Emotion] = {
     "friendly": Emotion.HAPPY,
     "smiling": Emotion.HAPPY,
+    "cheerful": Emotion.HAPPY,
+    "warm": Emotion.HAPPY,
+    "surprising": Emotion.SURPRISED,
+    "reassuring": Emotion.ENCOURAGING,
     "apologizing": Emotion.SAD,
     "apologetic": Emotion.SAD,
     "sympathetic": Emotion.ENCOURAGING,

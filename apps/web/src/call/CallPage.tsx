@@ -20,7 +20,7 @@ import {
 import { useMediaQuery, WIDE_QUERY } from '../design/useMediaQuery'
 import { useJson, type Loaded } from '../views/api'
 import { NavLinks, TabBar } from '../views/NavLinks'
-import type { CallMode } from '../ws/protocol'
+import type { CallMode, Level } from '../ws/protocol'
 import { BottomSheet } from './BottomSheet'
 import {
   callPhase,
@@ -33,7 +33,16 @@ import {
   type CallState,
   type ChatEntry,
 } from './callReducer'
-import { hintAt, parseScenarios, type Hint, type Scenario } from './roleplay'
+import {
+  atLevel,
+  DEFAULT_LEVEL,
+  hintAt,
+  isLevel,
+  parseCatalog,
+  type Hint,
+  type RoleplayCatalog,
+  type Scenario,
+} from './roleplay'
 import { GoalsCard, GoalsPill, HintCard, ScenarioPicker } from './RoleplayParts'
 import { SHEET_PEEK_PX, unseenCorrections } from './sheet'
 import { VoiceCall, type CallSetup } from './voiceCall'
@@ -44,6 +53,7 @@ const SHOW_CORRECTIONS_KEY = 'aria.showCorrections'
 // The last mode and scene chosen, preselected on the next visit.
 const MODE_KEY = 'aria.mode'
 const SCENARIO_KEY = 'aria.scenario'
+const LEVEL_KEY = 'aria.level'
 
 const PHASE_LABEL: Record<CallPhase, string> = {
   listening: 'Listening',
@@ -70,9 +80,13 @@ export function CallPage() {
     localStorage.getItem(MODE_KEY) === 'roleplay' ? 'roleplay' : 'free',
   )
   const [scenarioId, setScenarioId] = useState(() => localStorage.getItem(SCENARIO_KEY) ?? '')
-  const scenarios = useJson('/api/scenarios', parseScenarios)
-  // The scene of the call in progress (null: free talk).
-  const [scene, setScene] = useState<Scenario | null>(null)
+  const [level, setLevel] = useState<Level>(() => {
+    const stored = localStorage.getItem(LEVEL_KEY)
+    return isLevel(stored) ? stored : DEFAULT_LEVEL
+  })
+  const catalog = useJson('/api/scenarios', parseCatalog)
+  // The scene of the call in progress, at its level (null: free talk).
+  const [scene, setScene] = useState<{ scenario: Scenario; hintAfterS: number } | null>(null)
   const [draft, setDraft] = useState('')
   const [showTranscript, setShowTranscript] = useState(true)
   const [showCorrections, setShowCorrections] = useState(
@@ -85,7 +99,7 @@ export function CallPage() {
   const [seenCorrections, setSeenCorrections] = useState(0)
   const wide = useMediaQuery(WIDE_QUERY)
   const nodding = useNod(state.userPauses)
-  const hint = useHint(state, scene)
+  const hint = useHint(state, scene?.scenario ?? null, scene?.hintAfterS ?? 0)
   const ending = sceneEnding(state)
 
   useEffect(() => {
@@ -120,7 +134,7 @@ export function CallPage() {
   }, [state.entries, state.feedback, sheetOpen, wide])
 
   const chosenScene =
-    scenarios.status === 'ready' ? scenarios.data.find((s) => s.id === scenarioId) : undefined
+    catalog.status === 'ready' ? catalog.data.scenarios.find((s) => s.id === scenarioId) : undefined
 
   function chooseMode(next: CallMode) {
     setMode(next)
@@ -132,13 +146,21 @@ export function CallPage() {
     localStorage.setItem(SCENARIO_KEY, id)
   }
 
+  function chooseLevel(next: Level) {
+    setLevel(next)
+    localStorage.setItem(LEVEL_KEY, next)
+  }
+
   function startCall(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     let setup: CallSetup
     if (mode === 'roleplay') {
-      if (!chosenScene) return
-      setup = { mode: 'roleplay', scenarioId: chosenScene.id }
-      setScene(chosenScene)
+      if (!chosenScene || catalog.status !== 'ready') return
+      setup = { mode: 'roleplay', scenarioId: chosenScene.id, level }
+      setScene({
+        scenario: atLevel(chosenScene, level),
+        hintAfterS: catalog.data.levels.find((l) => l.id === level)?.hint_after_s ?? 0,
+      })
     } else {
       setup = { mode: 'free', topic: topic.trim() }
       setScene(null)
@@ -343,9 +365,11 @@ export function CallPage() {
           onModeChange={chooseMode}
           topic={topic}
           onTopicChange={setTopic}
-          scenarios={scenarios}
+          catalog={catalog}
           scenarioId={chosenScene?.id ?? ''}
           onScenarioChange={chooseScene}
+          level={level}
+          onLevelChange={chooseLevel}
           onStart={startCall}
         />
       ) : wide ? (
@@ -354,7 +378,7 @@ export function CallPage() {
             // Goals on Aria's left and the hint on her right: the transcript keeps its room.
             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
               <GoalsCard
-                scenario={scene}
+                scenario={scene.scenario}
                 met={met}
                 complete={sceneComplete}
                 canHint={active && hint.available}
@@ -400,7 +424,7 @@ export function CallPage() {
             {scene && state.status !== 'paused' && (
               // Under the sheet (z-10) when it is open.
               <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-1 pt-1">
-                <GoalsPill scenario={scene} met={met} complete={sceneComplete} />
+                <GoalsPill scenario={scene.scenario} met={met} complete={sceneComplete} />
                 {hintCard}
               </div>
             )}
@@ -629,10 +653,10 @@ function useNod(pauses: number): boolean {
 
 /**
  * Roleplay hints: the "Hint" button shows a useful phrase for the next pending goal (each
- * tap, the next one), and one shows by itself after `hintAfterS` of silence once Aria
+ * tap, the next one), and one shows by itself after `hintAfterS` (the level's) of silence once Aria
  * finished speaking. A hint stays until Aria's next reply.
  */
-function useHint(state: CallState, scene: Scenario | null) {
+function useHint(state: CallState, scene: Scenario | null, hintAfterS: number) {
   const met = state.goals?.met ?? []
   const complete = state.goals?.complete ?? false
   const tutorTurns = state.entries.filter((e) => e.kind === 'tutor').length
@@ -657,16 +681,16 @@ function useHint(state: CallState, scene: Scenario | null) {
     state.status === 'active' &&
     callPhase(state) === 'listening' &&
     tutorTurns > 0 &&
-    state.hintAfterS > 0
+    hintAfterS > 0
   useEffect(() => {
     if (!silent || !available || current || autoFor === tutorTurns) return
     const timer = setTimeout(() => {
       next()
-    }, state.hintAfterS * 1000)
+    }, hintAfterS * 1000)
     return () => {
       clearTimeout(timer)
     }
-  }, [silent, available, current, autoFor, tutorTurns, state.hintAfterS, next])
+  }, [silent, available, current, autoFor, tutorTurns, hintAfterS, next])
 
   return {
     current,
@@ -725,9 +749,11 @@ function StartPanel(props: {
   onModeChange: (mode: CallMode) => void
   topic: string
   onTopicChange: (topic: string) => void
-  scenarios: Loaded<Scenario[]>
+  catalog: Loaded<RoleplayCatalog>
   scenarioId: string
   onScenarioChange: (id: string) => void
+  level: Level
+  onLevelChange: (level: Level) => void
   onStart: (event: SubmitEvent<HTMLFormElement>) => void
 }) {
   const roleplay = props.mode === 'roleplay'
@@ -774,9 +800,11 @@ function StartPanel(props: {
       </fieldset>
       {roleplay ? (
         <ScenarioPicker
-          scenarios={props.scenarios}
+          catalog={props.catalog}
           selected={props.scenarioId}
           onSelect={props.onScenarioChange}
+          level={props.level}
+          onLevelChange={props.onLevelChange}
         />
       ) : (
         <label className="flex flex-col gap-1.5 text-sm font-medium text-muted">

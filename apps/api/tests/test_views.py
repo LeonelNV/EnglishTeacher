@@ -207,6 +207,7 @@ def test_profile_shows_scores_trends_recent_errors_and_fluency(
             "started_at": body["fluency"][0]["started_at"],
             "mode": "free",
             "scene": None,
+            "level": None,
             "answers": 8,
             "words": 160,
             "wpm": 120.0,
@@ -239,6 +240,7 @@ def test_metrics_cover_the_last_n_calls(client: TestClient, container: Container
         "topic": "t2",
         "mode": "free",
         "scene": None,
+        "level": None,
         "test": False,
         "origin": None,
         "rtt_ms": None,
@@ -260,16 +262,17 @@ def test_metrics_cover_the_last_n_calls(client: TestClient, container: Container
 def test_metrics_can_show_one_mode(client: TestClient, container: Container) -> None:
     store = container.store
     store.create_session("free1", None)
-    store.create_session("rp1", None, mode="roleplay", scenario_id="restaurant")
+    store.create_session("rp1", None, mode="roleplay", scenario_id="restaurant", level="C1")
     store.create_session("rp2", None, mode="roleplay", scenario_id="gone_scene")
     for sid in ("free1", "rp1", "rp2"):
         turn_id = store.add_turn(sid, 0, "assistant", "hi")
         store.add_turn_metrics(TurnMetrics(turn_id=turn_id, end_to_first_audio_ms=1000))
 
     roleplay = client.get("/api/metrics", params={"mode": "roleplay"}).json()
-    assert {s["session_id"]: s["scene"] for s in roleplay["per_session"]} == {
-        "rp1": "Ordering at a restaurant",
-        "rp2": "gone_scene",  # removed from app/scenarios/: its id
+    assert {s["session_id"]: (s["scene"], s["level"]) for s in roleplay["per_session"]} == {
+        "rp1": ("Ordering at a restaurant", "C1"),
+        # Removed from app/scenarios/: its id. From before levels existed: B1.
+        "rp2": ("gone_scene", "B1"),
     }
     assert roleplay["turns"] == 2
     free = client.get("/api/metrics", params={"mode": "free"}).json()

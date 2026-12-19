@@ -1,7 +1,6 @@
 id: new_coworker
 title_es: Conocer a un compañero de trabajo nuevo
 title_en: Meeting a new coworker
-level: A2
 aria_role: "A designer who just joined the company this week and is a little shy"
 user_role: "An employee who has worked at the company for a year"
 user_role_es: "Eres un empleado que lleva un año en la empresa."
@@ -23,11 +22,26 @@ goals:
       - en: "Where were you working before?"
         es: "¿Dónde trabajabas antes?"
   - id: give_tip
+    from: B1
     es: Dale un consejo sobre la oficina
     en: Give them a tip about the office or the company
     phrases:
       - en: "You should try the tacos place across the street."
         es: "Tienes que probar los tacos de enfrente."
+  - id: share_story
+    from: B2
+    es: Cuéntale una anécdota de tus primeras semanas en la empresa
+    en: Tell her a short story about their own first weeks at the company
+    phrases:
+      - en: "When I started here, I got lost on my way to my first meeting."
+        es: "Cuando empecé aquí, me perdí camino a mi primera junta."
+  - id: offer_help
+    from: C1
+    es: Ofrécele ayuda con algo concreto y hazle fácil aceptarla (es tímida y puede decir que no)
+    en: Offer to help her with something specific and make it easy for her to say yes (she is shy and may say no at first)
+    phrases:
+      - en: "If you want, I can walk you through how design reviews work here. Honestly, it's no trouble at all."
+        es: "Si quieres, te explico cómo funcionan aquí las revisiones de diseño. De verdad, no es ninguna molestia."
   - id: invite_lunch
     es: Invítala a comer o a tomar un café
     en: Invite them to have lunch or coffee together
