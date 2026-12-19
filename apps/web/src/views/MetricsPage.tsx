@@ -3,10 +3,17 @@ import { useState } from 'react'
 import { parseMetrics, useJson, type MetricsData } from './api'
 import { formatDate, formatMs, formatUsd } from './format'
 import { PageHeader, TAB_BAR_ROOM } from './NavLinks'
-import { DataTable, LoadState, Stat, type TableRow } from './parts'
+import { CallMode, DataTable, LoadState, Stat, type TableRow } from './parts'
 
 const RANGES = [5, 10, 20, 0] as const // 0 = every call
 type Range = (typeof RANGES)[number]
+
+const MODES = [
+  { mode: '', label: 'All' },
+  { mode: 'free', label: 'Free talk' },
+  { mode: 'roleplay', label: 'Roleplay' },
+] as const
+type ModeFilter = (typeof MODES)[number]['mode']
 
 const STAGE_LABEL: Record<string, string> = {
   stt_ms: 'Speech to text',
@@ -37,14 +44,17 @@ const PURPOSE_LABEL: Record<string, string> = {
   tutor: 'Tutor (Aria)',
   analyzer: 'Error analysis',
   history_summary: 'Memory summary',
+  goals: 'Roleplay goals',
 }
 
 /** /metrics: latency percentiles and LLM usage over the last calls. */
 export function MetricsPage() {
   const [range, setRange] = useState<Range>(10)
-  const metrics = useJson(`/api/metrics?sessions=${String(range)}`, parseMetrics)
+  const [mode, setMode] = useState<ModeFilter>('')
+  const query = `sessions=${String(range)}${mode ? `&mode=${mode}` : ''}`
+  const metrics = useJson(`/api/metrics?${query}`, parseMetrics)
   return (
-    <main className={`mx-auto max-w-3xl px-4 pt-5 sm:px-6 ${TAB_BAR_ROOM}`}>
+    <main className={`mx-auto max-w-3xl px-4 lg:max-w-5xl pt-5 sm:px-6 ${TAB_BAR_ROOM}`}>
       <PageHeader current="metrics" subtitle="Latency and usage" />
       <div
         role="group"
@@ -66,6 +76,21 @@ export function MetricsPage() {
           </button>
         ))}
         <span className="text-sm text-muted">calls</span>
+      </div>
+      <div role="group" aria-label="Kind of call" className="-mt-3 mb-6 flex flex-wrap gap-2">
+        {MODES.map((m) => (
+          <button
+            key={m.mode}
+            type="button"
+            aria-pressed={m.mode === mode}
+            onClick={() => {
+              setMode(m.mode)
+            }}
+            className={`btn px-3.5 py-1 text-sm ${m.mode === mode ? 'btn-primary' : 'btn-quiet'}`}
+          >
+            {m.label}
+          </button>
+        ))}
       </div>
       {metrics.status === 'ready' ? (
         <MetricsView metrics={metrics.data} />
@@ -98,7 +123,7 @@ export function MetricsView({ metrics }: { metrics: MetricsData }) {
 
       <Table
         title="Latency per stage"
-        wrapFirst
+        wrap={0}
         note="p50: half of Aria's answers were at least this fast. p95: all but the slowest 5%."
         head={['Stage', 'p50', 'p95', 'Answers']}
         rows={metrics.latency.map((s) => ({
@@ -131,14 +156,15 @@ export function MetricsView({ metrics }: { metrics: MetricsData }) {
       <Table
         title="Per call"
         note="Median wait from the end of your answer to Aria's first sound. Test: a benchmark or test run, left out of your profile."
-        head={['Call', 'Topic', 'From', 'Answers', 'Server p50', 'Browser p50', 'Network', 'Cost']}
+        head={['Call', 'Mode', 'From', 'Answers', 'Server p50', 'Browser p50', 'Network', 'Cost']}
         textColumns={3}
+        wrap={1}
         rows={metrics.per_session.map((s) => ({
           key: s.session_id,
           cells: [
             formatDate(s.started_at),
-            <span key="topic" className="flex items-center gap-2">
-              {s.topic ?? '—'}
+            <span key="mode" className="inline-flex items-center gap-2">
+              <CallMode call={s} />
               {s.test && (
                 <span className="rounded-full bg-surface-soft px-2 py-0.5 text-xs font-semibold text-muted">
                   Test
@@ -182,7 +208,7 @@ function Table(props: {
   head: string[]
   rows: TableRow[]
   textColumns?: number
-  wrapFirst?: boolean
+  wrap?: number
 }) {
   const id = `table-${props.title.toLowerCase().replaceAll(' ', '-')}`
   return (
@@ -196,7 +222,7 @@ function Table(props: {
         head={props.head}
         rows={props.rows}
         textColumns={props.textColumns}
-        wrapFirst={props.wrapFirst}
+        wrap={props.wrap}
       />
     </section>
   )

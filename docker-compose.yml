@@ -1,6 +1,8 @@
 services:
   api:
     build: ./apps/api
+    # Back up by itself after Docker or the PC restarts (else the phone gets a 502).
+    restart: unless-stopped
     env_file:
       - path: .env
         required: false
@@ -22,6 +24,7 @@ services:
 
   web:
     build: ./apps/web
+    restart: unless-stopped
     ports:
       - "8080:80"
     depends_on:

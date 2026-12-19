@@ -520,3 +520,35 @@ Conversación de la prueba (aprendiz escrito por el script, Aria real con Gemini
 **Ajuste tras la prueba en el iPhone** (pedido del aprendiz, que probó la cafetería): al despedirse Aria parecía que la llamada iba a terminar, pero seguía abierta. Ahora, con todos los objetivos cumplidos, la llamada termina sola después de que Aria se despide si el aprendiz no dice nada más (`ROLEPLAY_END_AFTER_S`). En la prueba E2E colgó a los 4.0 s, sin tocar *Hang up*. Tras probarlo, el aprendiz pidió bajar la espera de 4 s a 2 s.
 
 La medición formal (8 escenarios, aprendiz con guion, exactitud de los objetivos y si Aria se sale del personaje) es la Fase 3b.
+
+## Fase 3b (evaluación del roleplay)
+
+**Qué se hizo:**
+
+- *Guiones.* [roleplay_scripts.yaml](../apps/api/eval/roleplay_scripts.yaml): uno por escena, de 7 u 8 líneas del aprendiz. Cada línea dice qué objetivos cumple. Hay trampas que no cumplen ninguno (plática de cortesía, "lo hago después", una pregunta en español, preguntar por algo sin pedirlo) y líneas con errores de gramática que sí cumplen. Cada guion termina con una línea después del último objetivo, para ver el cierre.
+- *Script* [eval_roleplay.py](../apps/api/scripts/eval_roleplay.py). Juega cada guion como una llamada real, sin voz: el seguimiento de objetivos corre en paralelo con la respuesta, y las notas de complicación y de cierre llegan en el mismo turno que en la app. Un objetivo cuenta como bien solo si se marcó en la línea esperada. Después, un juez con el modelo del analizador (temperatura 0) revisa seis criterios y cita la frase cuando uno falla. El análisis de errores queda apagado, porque no se mide aquí. Las conversaciones se guardan en `data/eval/`, fuera de git.
+- */metrics por modo.* Filtro *All / Free talk / Roleplay* (`?mode=`) y columna *Mode*, con el tema o la escena abajo. La tabla de fluidez del perfil también dice el modo. Los puntajes de habilidades siguen siendo globales.
+- `restart: unless-stopped` en los dos servicios de Docker: tras reiniciar la PC, el celular ya no ve un 502.
+
+**Resultados** (meta: al menos 7 de 8 corridas con los objetivos bien, 0 falsos positivos y 8 de 8 en personaje):
+
+| Corrida | Objetivos bien | Falsos positivos | En personaje | Etiquetas sin cara | Costo |
+|---|---|---|---|---|---|
+| Primera, con juez | 8/8 | 0 | 8/8 | — | $0.035 |
+| Base, 2 repeticiones sin juez | 16/16 | 0 | — | 23 de 261 oraciones (8.8 %) | $0.061 |
+| Regla de etiquetas en `roleplay.md` (descartada) | 15/16 | 0 | — | 20 de 257 (7.8 %) | $0.062 |
+| Final: alias de emociones y regla en `goals.md`, 3 repeticiones con juez | 24/24 | 0 | 24/24 | 1 de 399 (0.25 %) | $0.107 |
+
+En la final, los seis criterios del juez pasaron en las 24 corridas, y cada objetivo se marcó justo en su línea (precisión y *recall* de 1.0). Las cuatro corridas costaron $0.27 en total.
+
+**Ajustes:**
+
+- *Etiquetas de emoción inventadas.* En el roleplay, Aria a veces escribe etiquetas que no existen (`[friendly]`, `[apologizing]`, `[smiling]`, `[sympathetic]`), y esa oración salía con la cara neutral. Agregar una regla al prompt casi no ayudó (8.8 % → 7.8 %), así que se quitó. En su lugar, `emotions.py` cambia esas etiquetas por la emoción más cercana (`friendly` y `smiling` → `happy`, `apologizing` y `apologetic` → `sad`, `sympathetic` y `sympathizing` → `encouraging`). El modelo sigue inventándolas, pero ahora casi todas tienen cara. Sirve en todos los modos.
+- *Pedir algo que te niegan.* En una de las corridas con la regla de etiquetas, en la devolución en la tienda, la complicación decía que lo rebajado solo se cambia, y Aria negó el reembolso. El aprendiz dijo "I prefer to have my money back, please." y el seguimiento no marcó *pedir un reembolso o un cambio*. Se agregó a [goals.md](../apps/api/app/prompts/goals.md): pedir algo cuenta aunque el personaje diga que no. Antes falló 1 de las 4 veces que se jugó esa escena; después, 0 de 3. Es una muestra chica: el fallo puede volver.
+
+**Prueba E2E** (Edge emulando un iPhone por Tailscale, luego la computadora a 1280 px). Todas pasaron:
+
+- `/metrics` empieza en *All*. *Roleplay* pide `mode=roleplay` y las 10 llamadas que llegan son de roleplay, con su escena en la tabla. *Free talk* hace lo mismo con las de plática libre.
+- `/profile`: la tabla de fluidez muestra el modo de cada llamada.
+- Nada se sale de lo ancho, todo control mide al menos 44×44 px y no hay errores en la página.
+- La prueba encontró un corte que ya existía en main: en la computadora, la tabla *Per call* no cabía y escondía la columna *Cost* (se desplazaba de lado sin que se notara). Con la columna *Mode* faltaban 218 px. Ahora `/metrics` usa más ancho en pantallas grandes, la columna del modo se parte en dos líneas y los encabezados cortos piden menos ancho mínimo. La prueba revisa también que ninguna tabla se desplace de lado.

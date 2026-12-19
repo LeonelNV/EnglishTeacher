@@ -205,6 +205,8 @@ def test_profile_shows_scores_trends_recent_errors_and_fluency(
         {
             "session_id": "s1",
             "started_at": body["fluency"][0]["started_at"],
+            "mode": "free",
+            "scene": None,
             "answers": 8,
             "words": 160,
             "wpm": 120.0,
@@ -235,6 +237,8 @@ def test_metrics_cover_the_last_n_calls(client: TestClient, container: Container
         "session_id": "s2",
         "started_at": body["per_session"][0]["started_at"],
         "topic": "t2",
+        "mode": "free",
+        "scene": None,
         "test": False,
         "origin": None,
         "rtt_ms": None,
@@ -251,6 +255,27 @@ def test_metrics_cover_the_last_n_calls(client: TestClient, container: Container
     everything = client.get("/api/metrics", params={"sessions": 0}).json()
     assert everything["sessions"] == 3  # the call without measured turns is left out
     assert client.get("/api/metrics", params={"sessions": -1}).status_code == 422
+
+
+def test_metrics_can_show_one_mode(client: TestClient, container: Container) -> None:
+    store = container.store
+    store.create_session("free1", None)
+    store.create_session("rp1", None, mode="roleplay", scenario_id="restaurant")
+    store.create_session("rp2", None, mode="roleplay", scenario_id="gone_scene")
+    for sid in ("free1", "rp1", "rp2"):
+        turn_id = store.add_turn(sid, 0, "assistant", "hi")
+        store.add_turn_metrics(TurnMetrics(turn_id=turn_id, end_to_first_audio_ms=1000))
+
+    roleplay = client.get("/api/metrics", params={"mode": "roleplay"}).json()
+    assert {s["session_id"]: s["scene"] for s in roleplay["per_session"]} == {
+        "rp1": "Ordering at a restaurant",
+        "rp2": "gone_scene",  # removed from app/scenarios/: its id
+    }
+    assert roleplay["turns"] == 2
+    free = client.get("/api/metrics", params={"mode": "free"}).json()
+    assert [s["session_id"] for s in free["per_session"]] == ["free1"]
+    assert client.get("/api/metrics").json()["sessions"] == 3
+    assert client.get("/api/metrics", params={"mode": "lesson"}).status_code == 422
 
 
 # --- test sessions and cleaning the profile ------------------------------------

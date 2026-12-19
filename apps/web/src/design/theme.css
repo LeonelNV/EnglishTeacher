@@ -232,7 +232,7 @@
   .data-table th {
     white-space: normal;
     text-wrap: balance;
-    min-width: 6rem;
+    min-width: 4.5rem;
   }
 
   .data-table .wrap {

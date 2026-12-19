@@ -295,9 +295,11 @@ class Store:
             )
             return [(s, f) for s, f in db.exec(query)]
 
-    def recent_sessions_with_metrics(self, user_id: str, limit: int | None) -> list[Session]:
+    def recent_sessions_with_metrics(
+        self, user_id: str, limit: int | None, mode: str | None = None
+    ) -> list[Session]:
         """The last `limit` calls (all when None) with at least one measured turn,
-        newest first."""
+        newest first; only those of `mode` ("free", "roleplay") when given."""
         with self._db() as db:
             measured = (
                 select(Turn.session_id)
@@ -309,6 +311,8 @@ class Store:
                 .where(Session.user_id == user_id, col(Session.id).in_(measured))
                 .order_by(col(Session.started_at).desc())
             )
+            if mode is not None:
+                query = query.where(Session.mode == mode)
             if limit is not None:
                 query = query.limit(limit)
             return list(db.exec(query))

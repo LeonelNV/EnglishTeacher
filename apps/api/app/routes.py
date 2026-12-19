@@ -4,7 +4,7 @@ Handlers are plain functions: FastAPI runs them in a thread, so the synchronous
 SQLite queries never block the event loop that serves the voice sessions.
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request
 
@@ -39,10 +39,13 @@ def profile(request: Request) -> dict[str, Any]:
 def metrics(
     request: Request,
     sessions: Annotated[int, Query(ge=0, le=1000, description="last N calls; 0 = all")] = 10,
+    mode: Annotated[
+        Literal["free", "roleplay"] | None, Query(description="only calls of this mode")
+    ] = None,
 ) -> dict[str, Any]:
     container = _container(request)
     store = container.store
-    recent = store.recent_sessions_with_metrics(USER_ID, sessions or None)
+    recent = store.recent_sessions_with_metrics(USER_ID, sessions or None, mode)
     ids = [s.id for s in recent]
     view = metrics_view(recent, store.turn_metrics_of(ids), store.llm_calls_of(ids))
     guard = container.budget

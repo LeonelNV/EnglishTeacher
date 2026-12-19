@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from app.models import ErrorRecord, FluencyRecord, Session, SkillObservation, SkillState
+from app.services.scenarios import call_mode
 from app.services.scoring import MIN_OBSERVATIONS_FOR_PROFILE
 from app.services.skills import AREAS
 
@@ -155,6 +156,7 @@ def profile_view(
             {
                 "session_id": session.id,
                 "started_at": session.started_at.isoformat(),
+                **call_mode(session.mode, session.scenario_id),
                 "answers": len(records),
                 "words": words,
                 "wpm": stats["wpm"],

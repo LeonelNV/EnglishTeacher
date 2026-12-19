@@ -4,7 +4,7 @@ import { parseProfile, useJson, type ProfileData, type SkillView } from './api'
 import { Meter, Sparkline } from './charts'
 import { formatDate, formatNumber, formatScore } from './format'
 import { PageHeader, TAB_BAR_ROOM } from './NavLinks'
-import { DataTable, LoadState, Stat } from './parts'
+import { CallMode, DataTable, LoadState, Stat } from './parts'
 
 type Group = 'practice' | 'progress' | 'strong'
 
@@ -191,8 +191,11 @@ function FluencyTable({ profile }: { profile: ProfileData }) {
       </h2>
       <DataTable
         label="Fluency per call"
+        textColumns={2}
+        wrap={1}
         head={[
           'Call',
+          'Mode',
           'Answers',
           'Words',
           'Words per minute',
@@ -203,6 +206,7 @@ function FluencyTable({ profile }: { profile: ProfileData }) {
           key: call.session_id,
           cells: [
             formatDate(call.started_at),
+            <CallMode key="mode" call={call} />,
             call.answers,
             call.words,
             formatNumber(call.wpm),

@@ -20,7 +20,13 @@ export interface SkillView {
   recent_errors: RecentError[]
 }
 
-export interface FluencyCall {
+/** A call's mode, and its roleplay scene (missing from servers before v2 phase 3). */
+export interface CallModeInfo {
+  mode?: 'free' | 'roleplay'
+  scene?: string | null
+}
+
+export interface FluencyCall extends CallModeInfo {
   session_id: string
   started_at: string
   answers: number
@@ -47,7 +53,7 @@ export interface LatencyStat {
   p95: number | null
 }
 
-export interface SessionMetrics {
+export interface SessionMetrics extends CallModeInfo {
   session_id: string
   started_at: string
   topic: string | null

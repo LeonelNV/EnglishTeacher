@@ -1,4 +1,5 @@
-import type { Loaded } from './api'
+import type { CallModeInfo, Loaded } from './api'
+import { modeLabel } from './format'
 
 /** A labeled number, as in the call summary. */
 export function Stat(props: { label: string; value: number | string }) {
@@ -42,11 +43,11 @@ export function DataTable(props: {
   head: string[]
   rows: TableRow[]
   textColumns?: number
-  /** Let the first column wrap (long labels) while the rest stays on one line. */
-  wrapFirst?: boolean
+  /** The column (by index) that may wrap, for long labels; the rest stays on one line. */
+  wrap?: number
 }) {
   const align = (i: number) =>
-    `${i >= (props.textColumns ?? 1) ? 'text-right' : ''} ${i === 0 && props.wrapFirst ? 'wrap' : ''}`
+    `${i >= (props.textColumns ?? 1) ? 'text-right' : ''} ${i === props.wrap ? 'wrap' : ''}`
   return (
     <>
       <div className="card hidden overflow-x-auto md:block">
@@ -92,5 +93,16 @@ export function DataTable(props: {
         ))}
       </ul>
     </>
+  )
+}
+
+/** "Free talk" with its topic, or "Roleplay" with its scene, on a second line. */
+export function CallMode({ call }: { call: CallModeInfo & { topic?: string | null } }) {
+  const detail = call.mode === 'roleplay' ? call.scene : call.topic
+  return (
+    <span>
+      {modeLabel(call.mode)}
+      {detail && <span className="block text-xs text-muted">{detail}</span>}
+    </span>
   )
 }
