@@ -104,3 +104,12 @@ def unused_phrases(scenario: Scenario, learner_text: str) -> list[Phrase]:
         for phrase in goal.phrases
         if f" {_words(phrase.en)} " not in said
     ]
+
+
+def call_mode(mode: str, scenario_id: str | None) -> dict[str, str | None]:
+    """How the views name a call's mode: {"mode": "roleplay", "scene": "Ordering at a
+    restaurant"}. A scene no longer in app/scenarios/ shows its id."""
+    if mode != "roleplay" or scenario_id is None:
+        return {"mode": mode, "scene": None}
+    found = scenarios().get(scenario_id)
+    return {"mode": mode, "scene": found.title_en if found else scenario_id}

@@ -25,3 +25,8 @@ export function formatDate(iso: string): string {
 export function formatNumber(value: number | null, digits = 0): string {
   return value === null ? '—' : value.toFixed(digits)
 }
+
+/** "Free talk", or "Roleplay" with the scene's title on a second line. */
+export function modeLabel(mode: string | undefined): string {
+  return mode === 'roleplay' ? 'Roleplay' : 'Free talk'
+}

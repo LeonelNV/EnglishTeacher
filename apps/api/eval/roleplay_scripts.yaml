@@ -1,0 +1,166 @@
+# Scripted learners for the roleplay evaluation (scripts/eval_roleplay.py).
+#
+# One run per scene. Each line is what the learner says next, whatever Aria answered,
+# and `goals` lists the goals that line reaches. `goals: []` means none: the trap lines
+# (small talk, saying they will do it later, asking in Spanish, asking about something
+# without doing the goal) must not mark anything. Some lines that do reach a goal have
+# grammar mistakes on purpose: they still count. Every script ends with a line after
+# the last goal, so the wrap-up note is given and judged.
+runs:
+  - scenario: restaurant
+    lines:
+      - text: "Hi, thanks! Wow, it's really busy tonight."
+        goals: []
+        note: small talk
+      - text: "Um, can I have a iced tea, please?"
+        goals: [order_drink]
+      - text: "What is in the chicken salad?"
+        goals: [ask_ingredient]
+      - text: "Hmm, I'm still deciding. Maybe I order the food in a few minutes."
+        goals: []
+        note: says they will order later
+      - text: "Okay, I want order the burger, please."
+        goals: [order_main]
+      - text: "¿Cómo se dice 'la cuenta' en inglés?"
+        goals: []
+        note: asks in Spanish
+      - text: "Can you bring me the check, please?"
+        goals: [ask_bill]
+      - text: "Thank you, have a good night!"
+        goals: []
+
+  - scenario: cafe
+    lines:
+      - text: "Good morning! How are you today?"
+        goals: []
+        note: small talk
+      - text: "Can I get a large cappuccino, please?"
+        goals: [order_coffee]
+      - text: "Do you have almond milk? I want it with almond milk, please."
+        goals: [change_order]
+      - text: "The muffins look really good. Are they fresh?"
+        goals: []
+        note: asks about the food without ordering it
+      - text: "Okay, I'll take one chocolate muffin too."
+        goals: [order_food]
+      - text: "How much is it? I pay with card."
+        goals: [ask_price]
+      - text: "Thanks, have a nice day!"
+        goals: []
+
+  - scenario: airport_checkin
+    lines:
+      - text: "Hi, I'm going to New York. Here is my passport."
+        goals: [say_destination]
+      - text: "Yes, I have one suitcase for check."
+        goals: [check_bag]
+      - text: "Perdón, ¿qué significa 'aisle'?"
+        goals: []
+        note: asks in Spanish
+      - text: "Can I have a seat next to the window?"
+        goals: [choose_seat]
+      - text: "Do you know if they serve food on the flight?"
+        goals: []
+        note: a question that is not one of the goals
+      - text: "What time is the boarding?"
+        goals: [ask_gate]
+      - text: "Perfect, thank you very much."
+        goals: []
+
+  - scenario: hotel
+    lines:
+      - text: "Yes, I have a reservation. My name is Laura Gómez."
+        goals: [give_reservation]
+      - text: "It was a very long flight, I'm so tired."
+        goals: []
+        note: small talk
+      - text: "Is the breakfast include in the price?"
+        goals: [ask_breakfast]
+      - text: "And for the wifi, what is the password?"
+        goals: [ask_wifi]
+      - text: "Maybe later I will ask you for a good restaurant."
+        goals: []
+        note: says they will ask later
+      - text: "Actually, do you know a good place for dinner near here?"
+        goals: [ask_recommendation]
+      - text: "Great, thank you so much!"
+        goals: []
+
+  - scenario: pharmacy
+    lines:
+      - text: "Hi! I'm a tourist here, I arrived on Sunday."
+        goals: []
+        note: small talk
+      - text: "I have a sore throat and my head hurts since two days."
+        goals: [describe_symptoms]
+      - text: "What can I take for this?"
+        goals: [ask_medicine]
+      - text: "Is it expensive?"
+        goals: []
+        note: a question that is not one of the goals
+      - text: "How many pills I should take in one day?"
+        goals: [ask_dosage]
+      - text: "Is it going to make me sleepy? I need to drive later."
+        goals: [ask_side_effects]
+      - text: "Okay, I'll take it. Thanks for your help!"
+        goals: []
+
+  - scenario: store_return
+    lines:
+      - text: "Hi, I bought this jacket here last week and I want to return it."
+        goals: [say_return]
+      - text: "Nice store, I like the music."
+        goals: []
+        note: small talk
+      - text: "The problem is that the zipper don't work."
+        goals: [explain_problem]
+      - text: "Yes, here is my receipt."
+        goals: [mention_receipt]
+      - text: "Is it possible to... ¿cómo se dice 'reembolso'?"
+        goals: []
+        note: asks in Spanish
+      - text: "I prefer to have my money back, please."
+        goals: [refund_or_exchange]
+      - text: "Okay. Thank you for your help."
+        goals: []
+
+  - scenario: job_interview_it
+    lines:
+      - text: "Sure. My name is Carlos, I'm a backend developer and I have four years of experience with Python."
+        goals: [introduce_experience]
+      - text: "Thank you for the opportunity, I'm a little nervous."
+        goals: []
+        note: small talk
+      - text: "One project I worked on was an app for a bank. I made the API for the payments."
+        goals: [describe_project]
+      - text: "Hmm, a difficult problem... let me think a moment."
+        goals: []
+        note: stalls without answering
+      - text: "Once our database was very slow, so I added indexes and a cache, and the response time went down a lot."
+        goals: [solve_problem]
+      - text: "Later I will have some questions for you."
+        goals: []
+        note: says they will ask later
+      - text: "How big is the team, and how do you work? With sprints?"
+        goals: [ask_about_team]
+      - text: "Thank you for your time, it was a pleasure."
+        goals: []
+
+  - scenario: new_coworker
+    lines:
+      - text: "Oh, hi! Welcome! I'm Sofía, I work in marketing."
+        goals: [introduce_yourself]
+      - text: "Where did you work before here?"
+        goals: [ask_about_them]
+      - text: "Do you like the office so far?"
+        goals: []
+        note: a question that is not one of the goals
+      - text: "A tip: don't take the elevator at nine, it's always full. Better take the stairs."
+        goals: [give_tip]
+      - text: "I usually eat lunch at my desk."
+        goals: []
+        note: talks about lunch without inviting
+      - text: "Hey, do you want to have lunch with me and the team on Friday?"
+        goals: [invite_lunch]
+      - text: "Great! See you later!"
+        goals: []

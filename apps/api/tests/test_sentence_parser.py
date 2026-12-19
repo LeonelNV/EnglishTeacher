@@ -33,6 +33,14 @@ def test_missing_and_invalid_tags_fall_back_to_neutral() -> None:
     ]
 
 
+def test_made_up_tags_with_a_close_emotion_use_it() -> None:
+    assert parse("[friendly] Hi! [apologizing] Sorry about that. [sympathetic] I get it.") == [
+        ("happy", "Hi!"),
+        ("sad", "Sorry about that."),
+        ("encouraging", "I get it."),
+    ]
+
+
 def test_tag_without_space_and_tag_mid_sentence() -> None:
     assert parse("[happy]Wow![surprised]Really? [curious] Tell me [laughing] haha") == [
         ("happy", "Wow!"),

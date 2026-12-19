@@ -119,3 +119,28 @@ describe('MetricsView', () => {
     expect(html).toContain('No measured calls yet')
   })
 })
+
+describe('call modes', () => {
+  it('shows the mode with the topic or the scene', () => {
+    const roleplay = {
+      ...METRICS.per_session[0],
+      session_id: 's2',
+      mode: 'roleplay' as const,
+      scene: 'Ordering at a restaurant',
+      topic: null,
+    }
+    const html = renderToStaticMarkup(
+      <MetricsView metrics={{ ...METRICS, per_session: [...METRICS.per_session, roleplay] }} />,
+    )
+    expect(html).toContain('Free talk<span class="block text-xs text-muted">books</span>')
+    expect(html).toContain(
+      'Roleplay<span class="block text-xs text-muted">Ordering at a restaurant',
+    )
+  })
+
+  it('treats calls from before the modes as free talk', () => {
+    const old = { ...METRICS.per_session[0], mode: undefined, scene: undefined }
+    const html = renderToStaticMarkup(<MetricsView metrics={{ ...METRICS, per_session: [old] }} />)
+    expect(html).toContain('Free talk')
+  })
+})

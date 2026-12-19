@@ -14,7 +14,7 @@ A voice English tutor with a 2D avatar. You talk to Aria in English as if on a p
 - **Corrections without interrupting.** Each answer is transcribed again with a more literal Whisper model and analyzed in the background. The correction shows up under your message with a short explanation in Spanish. When you hang up, you get a summary of the call.
 - **Roleplay.** Eight real-life scenes (a restaurant, airport check-in, a pharmacy, an IT job interview…), each with goals to reach. Aria plays her role without stepping out of it, brings in a complication halfway through and closes the scene once every goal is met. A goal checklist fills in as you talk; if you get stuck, a hint shows a useful phrase with its Spanish translation.
 - **A learning profile.** A score per skill (verb tenses, prepositions, word order…) moves up or down with every answer. Aria gets your weakest skills at the start of each call and works them into the conversation.
-- **Measured, not guessed.** Latency for every stage of every turn, LLM cost per call with a hard spending cap, and an evaluation set for the analyzer.
+- **Measured, not guessed.** Latency for every stage of every turn, LLM cost per call with a hard spending cap, and evaluation sets for the analyzer and the roleplay scenes.
 - **Swappable LLM providers.** Gemini or any OpenAI-compatible API, Ollama (local), Amazon Bedrock, or Claude. The tutor and the analyzer are configured separately.
 
 | Call summary | Learning profile | Metrics | On a phone |
@@ -75,6 +75,12 @@ The browser timer starts when the VAD decides your turn is over, which takes 900
 | qwen3:4b (Ollama, local) | 76% | 32% | 69% | 2 in 34 answers | 2.0 s | $0 |
 
 Tuning the analyzer prompt raised recall from 68% to 77% (vocabulary from 40% to 60%) at the same precision. The cheaper models find mistakes too, but they invent so many corrections that showing them to a learner would do more harm than good.
+
+**Roleplay quality** on 8 scripted runs, one per scene, played 3 times each with the same timing as a real call ([scripts](apps/api/eval/roleplay_scripts.yaml), [script](apps/api/scripts/eval_roleplay.py)). Each learner line says which goals it reaches; some lines are traps that reach none (small talk, "I'll do it later", a question in Spanish). A separate LLM judge reads each conversation and checks six things: Aria never steps out of her role, gives no grammar lessons, talks like her character, lets the learner do the goals, brings in the complication and closes the scene.
+
+| Runs | Goals marked on the right line | False positives | Aria in character | Cost |
+|---|---|---|---|---|
+| 24 | 24 of 24 (96 of 96 goals) | 0 | 24 of 24 | $0.11 |
 
 **Cost.** A one-minute demo call (4 answers) costs about $0.004 with Gemini: the tutor, the analyzer and the history summary. Paid calls stop at a spending cap (`LLM_BUDGET_USD`, $5 by default).
 
@@ -208,8 +214,8 @@ apps/
     app/ws/          WebSocket session (voice pipeline, barge-in), analysis and protocol
     app/prompts/     prompts in Markdown (tutor and one per mode, history summary, analyzer, goals)
     app/scenarios/   roleplay scenes in YAML (roles, goals, useful phrases, twists)
-    scripts/         tutor and voice benchmarks, STT and analyzer evaluation, profile cleanup
-    eval/            analyzer evaluation set and the providers to compare
+    scripts/         tutor and voice benchmarks, STT, analyzer and roleplay evaluation, profile cleanup
+    eval/            analyzer evaluation set, providers to compare, roleplay scripts and judge
   web/   React 19 · Vite · TypeScript strict · Tailwind 4 · ESLint · Prettier · Vitest
     src/audio/       VAD, sentence player, PCM
     src/avatar/      pose state machine
@@ -254,7 +260,7 @@ The [v2 plan](PLAN_V2.md) (in Spanish) adds call modes and the phone app:
 - [x] **2a. Calls that survive the phone:** pause in the background and continue, automatic reconnection, screen wake lock, audio unlock, latency by origin, speech model cached and compressed.
 - [x] **2b. Mobile-first layout:** call buttons in thumb reach, transcript and corrections in a bottom sheet, a tab bar, and tables that become cards on a phone.
 - [x] **3a. Call modes and roleplay:** mode selector, prompts per mode, 8 scenes with goals, hints and a roleplay summary.
-- [ ] **3b. Roleplay evaluation:** scripted runs of the 8 scenes, goal-tracking accuracy, metrics by mode.
+- [x] **3b. Roleplay evaluation:** scripted runs of the 8 scenes, goal-tracking accuracy, a judge for staying in character, metrics by mode.
 - [ ] **4. Lessons:** built from your own mistakes, spoken drills, spaced review.
 - [ ] **5. Polish and release.**
 
