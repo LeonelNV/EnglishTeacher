@@ -503,8 +503,20 @@ Sin dependencias nuevas: la hoja deslizable mide unas 150 líneas.
 - El resumen trae los 4 objetivos y la frase que no se usó ("Does it have any onion in it?").
 - En la computadora, el modo y el escenario se recuerdan al recargar.
 
-En la conversación, Aria siguió en su papel de mesera, metió la complicación ("se acabó el sándwich de pollo") al cumplirse 2 de 4 objetivos y cerró la escena después del último.
+Conversación de la prueba (aprendiz escrito por el script, Aria real con Gemini):
 
-**Ajuste tras la prueba en el iPhone** (pedido del aprendiz, que probó la cafetería): al despedirse Aria parecía que la llamada iba a terminar, pero seguía abierta. Ahora, con todos los objetivos cumplidos, la llamada termina sola 4 s después de que Aria se despide si el aprendiz no dice nada más (`ROLEPLAY_END_AFTER_S`). En la prueba E2E colgó a los 4.0 s, sin tocar *Hang up*.
+> **Aria:** Hi there, welcome in! Can I start you off with something to drink?<br>
+> **Aprendiz:** Hi! Can I get a lemonade, please?<br>
+> **Aria:** Coming right up! Are you ready to order some food, or do you need a couple more minutes with the menu?<br>
+> **Aprendiz:** What comes with the burger? Does it have onion?<br>
+> **Aria:** It comes with lettuce, tomato, and a side of fries. Do you want me to tell the kitchen to hold the onions on that?<br>
+> **Aprendiz:** Oh okay. Then I'll have the chicken sandwich, please.<br>
+> **Aria:** Oh, I am so sorry about that! We actually just ran out of the chicken sandwich for tonight. What else caught your eye on the menu? *(la complicación, al cumplirse 2 de 4 objetivos)*<br>
+> **Aprendiz:** Could I get the check, please?<br>
+> **Aria:** Sure thing, let me grab that for you right now. Did you save room for any pie, or are we just doing the check tonight? *(aún no sabe que se cumplió el último objetivo: la revisión corre en paralelo)*<br>
+> **Aprendiz:** Thank you so much!<br>
+> **Aria:** You're very welcome! Have a great rest of your night, and drive safe. *(el cierre)*
+
+**Ajuste tras la prueba en el iPhone** (pedido del aprendiz, que probó la cafetería): al despedirse Aria parecía que la llamada iba a terminar, pero seguía abierta. Ahora, con todos los objetivos cumplidos, la llamada termina sola después de que Aria se despide si el aprendiz no dice nada más (`ROLEPLAY_END_AFTER_S`). En la prueba E2E colgó a los 4.0 s, sin tocar *Hang up*. Tras probarlo, el aprendiz pidió bajar la espera de 4 s a 2 s.
 
 La medición formal (8 escenarios, aprendiz con guion, exactitud de los objetivos y si Aria se sale del personaje) es la Fase 3b.

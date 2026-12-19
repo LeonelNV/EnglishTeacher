@@ -106,7 +106,7 @@ class Settings(BaseSettings):
     roleplay_hint_after_s: float = 8.0
     # Roleplay: once Aria said goodbye at the end of the scene, the call ends by itself
     # after this many seconds of silence (0 = the learner hangs up).
-    roleplay_end_after_s: float = 4.0
+    roleplay_end_after_s: float = 2.0
 
     # Infra
     database_url: str = "sqlite:///./data/tutor.db"

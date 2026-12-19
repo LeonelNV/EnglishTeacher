@@ -217,7 +217,7 @@ def answer(ws: WebSocketTestSession, text: str) -> list[dict[str, Any]]:
 def test_ready_says_when_to_show_a_hint(client: TestClient) -> None:
     with client.websocket_connect("/ws/session") as ws:
         ready = ws.receive_json()
-    assert ready["roleplay"] == {"hint_after_s": 8.0, "end_after_s": 4.0}
+    assert ready["roleplay"] == {"hint_after_s": 8.0, "end_after_s": 2.0}
 
 
 def test_roleplay_opens_with_the_scripted_line_without_the_model(
