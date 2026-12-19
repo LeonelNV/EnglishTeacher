@@ -156,7 +156,7 @@ def profile_view(
             {
                 "session_id": session.id,
                 "started_at": session.started_at.isoformat(),
-                **call_mode(session.mode, session.scenario_id),
+                **call_mode(session.mode, session.scenario_id, session.level),
                 "answers": len(records),
                 "words": words,
                 "wpm": stats["wpm"],

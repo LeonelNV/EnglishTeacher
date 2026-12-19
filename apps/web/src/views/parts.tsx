@@ -102,6 +102,7 @@ export function CallMode({ call }: { call: CallModeInfo & { topic?: string | nul
   return (
     <span>
       {modeLabel(call.mode)}
+      {call.mode === 'roleplay' && call.level && ` · ${call.level}`}
       {detail && <span className="block text-xs text-muted">{detail}</span>}
     </span>
   )

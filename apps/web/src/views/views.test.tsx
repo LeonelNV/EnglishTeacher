@@ -127,6 +127,7 @@ describe('call modes', () => {
       session_id: 's2',
       mode: 'roleplay' as const,
       scene: 'Ordering at a restaurant',
+      level: 'C1',
       topic: null,
     }
     const html = renderToStaticMarkup(
@@ -134,7 +135,7 @@ describe('call modes', () => {
     )
     expect(html).toContain('Free talk<span class="block text-xs text-muted">books</span>')
     expect(html).toContain(
-      'Roleplay<span class="block text-xs text-muted">Ordering at a restaurant',
+      'Roleplay · C1<span class="block text-xs text-muted">Ordering at a restaurant',
     )
   })
 

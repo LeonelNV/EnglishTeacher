@@ -11,7 +11,7 @@ from fastapi import APIRouter, Query, Request
 from app.services.container import Container
 from app.services.metrics import metrics_view
 from app.services.profile import profile_view
-from app.services.scenarios import scenarios
+from app.services.scenarios import levels, scenarios
 
 router = APIRouter(prefix="/api")
 
@@ -54,6 +54,10 @@ def metrics(
 
 
 @router.get("/scenarios")
-def list_scenarios() -> list[dict[str, Any]]:
-    """Roleplay scenes for the start screen: title, level, goals and hint phrases."""
-    return [s.public() for s in scenarios().values()]
+def list_scenarios() -> dict[str, list[dict[str, object]]]:
+    """Roleplay scenes for the start screen (title, goals with their first level, hint
+    phrases) and the levels to pick from."""
+    return {
+        "levels": [lvl.public() for lvl in levels().values()],
+        "scenarios": [s.public() for s in scenarios().values()],
+    }

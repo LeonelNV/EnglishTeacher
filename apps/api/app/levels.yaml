@@ -1,0 +1,46 @@
+# How each level changes a roleplay (PLAN_V2.md, phase 3c). The learner picks the level
+# before the scene; every scene can be played at every level. A level also has more
+# goals: each goal in app/scenarios/*.yaml shows up from its `from:` level on.
+#
+# learner:       ends tutor.md's "a Spanish-speaking learner whose English is at ..."
+# aria:          how Aria talks and how easy she makes the scene (modes/roleplay.md)
+# speech_speed:  Aria's voice speed, relative to TTS_SPEED
+# hint_after_s:  a hint shows by itself after this many seconds of silence (0 = only
+#                when the learner taps Hint)
+
+A2:
+  learner: a basic level (A2)
+  aria: >-
+    Use short, simple sentences (about 8 words or fewer) and everyday words; no idioms
+    or phrasal verbs. Ask one simple question at a time, often one they can answer with
+    a few words. Be patient and helpful: if they hesitate, offer two options to choose
+    from. If there is a complication, offer them a simple way out.
+  speech_speed: 0.9
+  hint_after_s: 6
+
+B1:
+  learner: an intermediate level (B1)
+  aria: >-
+    Use clear, everyday English with common expressions. Be friendly and cooperative,
+    and give them natural chances to reach their goals.
+  speech_speed: 1.0
+  hint_after_s: 8
+
+B2:
+  learner: an upper-intermediate level (B2)
+  aria: >-
+    Talk naturally, with common phrasal verbs and expressions, at a normal pace. Ask for
+    details and reasons the way a real person in your role would ("Which one?", "Why
+    not?"), so they have to explain themselves.
+  speech_speed: 1.0
+  hint_after_s: 10
+
+C1:
+  learner: an advanced level (C1)
+  aria: >-
+    Talk like a native speaker in your role: idioms, phrasal verbs and longer sentences
+    are fine. Don't make it easy: push back once on a request, the way a busy or careful
+    person would, so they have to explain, insist politely or persuade you. If there is
+    a complication, let them find the solution.
+  speech_speed: 1.0
+  hint_after_s: 15

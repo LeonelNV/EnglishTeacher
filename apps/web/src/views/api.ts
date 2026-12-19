@@ -24,6 +24,8 @@ export interface SkillView {
 export interface CallModeInfo {
   mode?: 'free' | 'roleplay'
   scene?: string | null
+  /** A roleplay's level (A2…C1). */
+  level?: string | null
 }
 
 export interface FluencyCall extends CallModeInfo {

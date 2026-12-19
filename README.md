@@ -12,7 +12,7 @@ A voice English tutor with a 2D avatar. You talk to Aria in English as if on a p
 - **Voice call in the browser.** Voice activity detection in the browser, speech to text (faster-whisper `small.en`, with a second pass by `large-v3-turbo` when it is unsure of a word, which catches names and Spanish words), a streaming LLM tutor, and text to speech (Kokoro) one sentence at a time. You can interrupt Aria (barge-in), and she waits when your sentence sounds unfinished ("so right now I'm... uh...").
 - **An avatar that reacts.** Aria listens, nods during your pauses, thinks, and talks with the emotion the tutor wrote for each sentence (`[happy]`, `[curious]`, `[surprised]`…).
 - **Corrections without interrupting.** Each answer is transcribed again with a more literal Whisper model and analyzed in the background. The correction shows up under your message with a short explanation in Spanish. When you hang up, you get a summary of the call.
-- **Roleplay.** Eight real-life scenes (a restaurant, airport check-in, a pharmacy, an IT job interview…), each with goals to reach. Aria plays her role without stepping out of it, brings in a complication halfway through and closes the scene once every goal is met. A goal checklist fills in as you talk; if you get stuck, a hint shows a useful phrase with its Spanish translation.
+- **Roleplay.** Eight real-life scenes (a restaurant, airport check-in, a pharmacy, an IT job interview…), each with goals to reach, at the level you pick (A2 to C1): higher levels bring more and harder goals, and Aria talks and pushes back accordingly. Aria plays her role without stepping out of it, brings in a complication halfway through and closes the scene once every goal is met. A goal checklist fills in as you talk; if you get stuck, a hint shows a useful phrase with its Spanish translation.
 - **A learning profile.** A score per skill (verb tenses, prepositions, word order…) moves up or down with every answer. Aria gets your weakest skills at the start of each call and works them into the conversation.
 - **Measured, not guessed.** Latency for every stage of every turn, LLM cost per call with a hard spending cap, and evaluation sets for the analyzer and the roleplay scenes.
 - **Swappable LLM providers.** Gemini or any OpenAI-compatible API, Ollama (local), Amazon Bedrock, or Claude. The tutor and the analyzer are configured separately.
@@ -76,11 +76,16 @@ The browser timer starts when the VAD decides your turn is over, which takes 900
 
 Tuning the analyzer prompt raised recall from 68% to 77% (vocabulary from 40% to 60%) at the same precision. The cheaper models find mistakes too, but they invent so many corrections that showing them to a learner would do more harm than good.
 
-**Roleplay quality** on 8 scripted runs, one per scene, played 3 times each with the same timing as a real call ([scripts](apps/api/eval/roleplay_scripts.yaml), [script](apps/api/scripts/eval_roleplay.py)). Each learner line says which goals it reaches; some lines are traps that reach none (small talk, "I'll do it later", a question in Spanish). A separate LLM judge reads each conversation and checks six things: Aria never steps out of her role, gives no grammar lessons, talks like her character, lets the learner do the goals, brings in the complication and closes the scene.
+**Roleplay quality** on scripted learners, every scene at every level (32 runs), with the same timing as a real call ([scripts](apps/api/eval/roleplay_scripts.yaml), [script](apps/api/scripts/eval_roleplay.py)). Each learner line says which goals it reaches; some lines are traps that reach none (small talk, "I'll do it later", a question in Spanish). A separate LLM judge reads each conversation and checks seven things: Aria never steps out of her role, gives no grammar lessons, talks like her character, lets the learner do the goals, talks for the chosen level, brings in the complication and closes the scene.
 
-| Runs | Goals marked on the right line | False positives | Aria in character | Cost |
-|---|---|---|---|---|
-| 24 | 24 of 24 (96 of 96 goals) | 0 | 24 of 24 | $0.11 |
+| Level | Goals | Runs with every goal on the right line | False positives | In character and at the level | Aria's words per sentence |
+|---|---|---|---|---|---|
+| A2 | 3 | 8 of 8 | 0 | 8 of 8 | 6.3 |
+| B1 | 4 | 8 of 8 | 0 | 8 of 8 | 9.6 |
+| B2 | 5 | 8 of 8 | 0 | 8 of 8 | 11.1 |
+| C1 | 6 | 8 of 8 | 0 | 8 of 8 | 12.1 |
+
+The 32 runs cost $0.17.
 
 **Cost.** A one-minute demo call (4 answers) costs about $0.004 with Gemini: the tutor, the analyzer and the history summary. Paid calls stop at a spending cap (`LLM_BUDGET_USD`, $5 by default).
 
@@ -261,6 +266,7 @@ The [v2 plan](PLAN_V2.md) (in Spanish) adds call modes and the phone app:
 - [x] **2b. Mobile-first layout:** call buttons in thumb reach, transcript and corrections in a bottom sheet, a tab bar, and tables that become cards on a phone.
 - [x] **3a. Call modes and roleplay:** mode selector, prompts per mode, 8 scenes with goals, hints and a roleplay summary.
 - [x] **3b. Roleplay evaluation:** scripted runs of the 8 scenes, goal-tracking accuracy, a judge for staying in character, metrics by mode.
+- [x] **3c. Roleplay levels:** A2, B1, B2 and C1 for every scene (3 to 6 goals), Aria's language, pace and hints by level.
 - [ ] **4. Lessons:** built from your own mistakes, spoken drills, spaced review.
 - [ ] **5. Polish and release.**
 

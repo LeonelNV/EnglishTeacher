@@ -1,6 +1,11 @@
 /** Roleplay scenes (PLAN_V2.md, section 7): the scene list, goals and hints. */
 
-import type { Phrase } from '../ws/protocol'
+import type { Level, Phrase } from '../ws/protocol'
+
+/** The levels the learner can pick, easiest first (apps/api/app/levels.yaml). */
+export const LEVELS: readonly Level[] = ['A2', 'B1', 'B2', 'C1']
+/** The level preselected the first time. */
+export const DEFAULT_LEVEL: Level = 'B1'
 
 export interface ScenarioGoal {
   id: string
@@ -9,17 +14,41 @@ export interface ScenarioGoal {
   en: string
   /** Useful phrases for this goal: the hints. */
   phrases: Phrase[]
+  /** The first level that has this goal. */
+  from: Level
 }
 
-/** A scene as GET /api/scenarios gives it (apps/api/app/scenarios/*.yaml). */
+/** A scene as GET /api/scenarios gives it (apps/api/app/scenarios/*.yaml), with the
+ * goals of every level. */
 export interface Scenario {
   id: string
   title_es: string
   title_en: string
-  level: 'A2' | 'B1' | 'B2'
   /** The learner's role, in Spanish. */
   user_role_es: string
   goals: ScenarioGoal[]
+}
+
+export interface LevelInfo {
+  id: Level
+  /** A hint shows by itself after this many seconds of silence (0: only on request). */
+  hint_after_s: number
+}
+
+/** GET /api/scenarios: the scenes and the levels to play them at. */
+export interface RoleplayCatalog {
+  levels: LevelInfo[]
+  scenarios: Scenario[]
+}
+
+export function isLevel(value: unknown): value is Level {
+  return LEVELS.includes(value as Level)
+}
+
+/** The scene as played at `level`: only the goals that level has. */
+export function atLevel(scenario: Scenario, level: Level): Scenario {
+  const top = LEVELS.indexOf(level)
+  return { ...scenario, goals: scenario.goals.filter((g) => LEVELS.indexOf(g.from) <= top) }
 }
 
 export interface Hint {
@@ -27,16 +56,20 @@ export interface Hint {
   phrase: Phrase
 }
 
-export function parseScenarios(data: unknown): Scenario[] | null {
-  if (!Array.isArray(data)) return null
-  const ok = data.every(
-    (s: unknown) =>
-      typeof s === 'object' &&
-      s !== null &&
-      typeof (s as Scenario).id === 'string' &&
-      Array.isArray((s as Scenario).goals),
-  )
-  return ok ? (data as Scenario[]) : null
+export function parseCatalog(data: unknown): RoleplayCatalog | null {
+  if (typeof data !== 'object' || data === null) return null
+  const { levels, scenarios } = data as Partial<RoleplayCatalog>
+  if (!Array.isArray(levels) || !Array.isArray(scenarios)) return null
+  const ok =
+    levels.every((l: unknown) => isLevel((l as LevelInfo | null)?.id)) &&
+    scenarios.every(
+      (s: unknown) =>
+        typeof s === 'object' &&
+        s !== null &&
+        typeof (s as Scenario).id === 'string' &&
+        Array.isArray((s as Scenario).goals),
+    )
+  return ok ? { levels, scenarios } : null
 }
 
 /** The hints for the goals still pending, in the scene's order: every phrase of the first

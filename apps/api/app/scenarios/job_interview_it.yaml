@@ -1,7 +1,6 @@
 id: job_interview_it
 title_es: Entrevista de trabajo (TI)
 title_en: IT job interview
-level: B2
 aria_role: "An engineering manager interviewing candidates for a software developer job at a mid-size tech company in Austin, over a video call"
 user_role: "A candidate for the software developer job"
 user_role_es: "Eres un candidato a un puesto de desarrollador de software."
@@ -23,6 +22,7 @@ goals:
       - en: "I was in charge of the backend."
         es: "Yo estaba a cargo del backend."
   - id: solve_problem
+    from: B1
     es: Explica cómo resolviste un problema difícil
     en: Explain how they solved a difficult problem
     phrases:
@@ -30,12 +30,26 @@ goals:
         es: "El reto principal fue..."
       - en: "In the end, we fixed it by..."
         es: "Al final, lo arreglamos..."
+  - id: why_this_job
+    from: B2
+    es: Explica por qué quieres este trabajo y por qué encajas
+    en: Explain why they want this job and why they would be a good fit
+    phrases:
+      - en: "I'd love to work here because I enjoy building products that people use every day."
+        es: "Me encantaría trabajar aquí porque disfruto crear productos que la gente usa todos los días."
   - id: ask_about_team
-    es: Haz una pregunta sobre el equipo o el puesto
-    en: Ask a question about the team or the job
+    es: Haz una pregunta sobre el equipo o el trabajo del día a día
+    en: Ask a question about the team or the day-to-day work
     phrases:
       - en: "What does a typical day look like for the team?"
         es: "¿Cómo es un día normal para el equipo?"
+  - id: work_conditions
+    from: C1
+    es: Pregunta por las condiciones (trabajo remoto, horario) y defiende lo que prefieres
+    en: Ask about working conditions, like remote work or the schedule, and argue for what they prefer
+    phrases:
+      - en: "Is there any flexibility to work remotely? I find I'm most productive at home a couple of days a week."
+        es: "¿Hay flexibilidad para trabajar desde casa? Siento que rindo más en casa un par de días a la semana."
 twists:
   - "The manager asks about a technology the candidate hasn't mentioned and may not know"
   - "The manager asks about the candidate's salary expectations"
