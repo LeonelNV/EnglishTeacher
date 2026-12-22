@@ -15,8 +15,10 @@ import {
   latestAttempt,
   LESSON_STEPS,
   parseNextLesson,
+  quotes,
   reasonText,
   RESULT_LABEL,
+  sayingDrill,
   stepIndex,
 } from './lesson'
 
@@ -213,7 +215,16 @@ export function LessonPill(props: { lesson: LessonUpdate; canSkip: boolean; onSk
 }
 
 /** The rule in Spanish with the examples (error → correction). */
-export function RuleCard({ lesson, compact = false }: { lesson: LessonUpdate; compact?: boolean }) {
+export function RuleCard({
+  lesson,
+  compact = false,
+  speaking = null,
+}: {
+  lesson: LessonUpdate
+  compact?: boolean
+  /** The sentence Aria is saying: the example she quotes lights up. */
+  speaking?: string | null
+}) {
   if (!lesson.explanation) return null
   return (
     <div className="flex w-full max-w-sm flex-col gap-2">
@@ -240,18 +251,25 @@ export function RuleCard({ lesson, compact = false }: { lesson: LessonUpdate; co
                 {card.own_examples ? 'From your calls' : 'Common mistakes'}
               </p>
               <ul className="space-y-2">
-                {card.examples.map((e) => (
-                  <li key={e.original} className="text-sm">
-                    <del className="text-wrong decoration-wrong/50">{e.original}</del>
-                    <span aria-hidden className="mx-1.5 text-muted">
-                      →
-                    </span>
-                    <ins className="font-semibold text-fixed no-underline">{e.correction}</ins>
-                    <span className="block text-muted" lang="es">
-                      {e.explanation_es}
-                    </span>
-                  </li>
-                ))}
+                {card.examples.map((e) => {
+                  const quoted = quotes(speaking, e.original) || quotes(speaking, e.correction)
+                  return (
+                    <li
+                      key={e.original}
+                      data-speaking={quoted || undefined}
+                      className={`-mx-2 rounded-lg px-2 py-1 text-sm transition-colors ${quoted ? 'bg-primary-soft' : ''}`}
+                    >
+                      <del className="text-wrong decoration-wrong/50">{e.original}</del>
+                      <span aria-hidden className="mx-1.5 text-muted">
+                        →
+                      </span>
+                      <ins className="font-semibold text-fixed no-underline">{e.correction}</ins>
+                      <span className="block text-muted" lang="es">
+                        {e.explanation_es}
+                      </span>
+                    </li>
+                  )
+                })}
               </ul>
             </>
           )}
@@ -269,9 +287,18 @@ const RESULT_STYLE: Record<DrillResult, string> = {
 }
 
 /** The drill to answer now, and how the last answer went. */
-export function DrillCard({ lesson }: { lesson: LessonUpdate }) {
+export function DrillCard(props: {
+  lesson: LessonUpdate
+  /** The sentence Aria is saying: the drill lights up while she says it. */
+  speaking?: string | null
+  /** "Repeat": only while nobody is talking. */
+  canRepeat?: boolean
+  onRepeat?: () => void
+}) {
+  const { lesson, speaking = null } = props
   const drill = lesson.drill
   const last = latestAttempt(lesson)
+  const saying = drill !== null && sayingDrill(speaking, drill.shown)
   if (!drill && !last) return null
   return (
     <section
@@ -288,10 +315,35 @@ export function DrillCard({ lesson }: { lesson: LessonUpdate }) {
             </span>
             <span>{DRILL_TYPE_LABEL[drill.type]}</span>
           </p>
-          <p className="heading text-xl">{drill.shown}</p>
-          {drill.attempt > 1 && (
-            <p className="text-sm font-semibold text-primary">Second try: say it again</p>
+          {(drill.task_es || drill.instruction) && (
+            <p className="text-sm text-muted" lang={drill.task_es ? 'es' : 'en'}>
+              {drill.task_es || drill.instruction}
+            </p>
           )}
+          <p
+            data-testid="drill-sentence"
+            data-speaking={saying || undefined}
+            className={`heading -mx-2 rounded-lg px-2 py-1 text-xl transition-colors ${saying ? 'bg-primary-soft' : ''}`}
+          >
+            {drill.shown}
+          </p>
+          <div className="flex items-center justify-between gap-2">
+            {drill.attempt > 1 ? (
+              <p className="text-sm font-semibold text-primary">Second try: say it again</p>
+            ) : (
+              <span />
+            )}
+            {props.onRepeat && (
+              <button
+                type="button"
+                onClick={props.onRepeat}
+                disabled={!props.canRepeat}
+                className="btn btn-quiet px-4 text-sm"
+              >
+                Repeat
+              </button>
+            )}
+          </div>
         </>
       )}
       {last && (

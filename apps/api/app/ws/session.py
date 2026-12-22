@@ -28,7 +28,7 @@ import statistics
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -71,11 +71,13 @@ from app.services.scenarios import (
     unused_phrases,
 )
 from app.services.sentence_parser import Sentence
+from app.services.speech import Voice, synthesize_sentence
 from app.services.turn_taking import looks_unfinished
 from app.services.tutor import CALL_RESUMED, Tutor
 from app.ws.analysis import VERBATIM_PROMPT, AnswerAnalysis, AnswerPart
 from app.ws.protocol import (
     ClientMetrics,
+    LessonRepeat,
     LessonSkipWarmup,
     Pong,
     SessionEnd,
@@ -154,6 +156,9 @@ class Reply:
     client_latency_ms: float | None = None
     # Roleplay or lesson: Aria closes the call in this reply (the app hangs up after it).
     closing: bool = False
+    # Index of the first sentence of each part of the reply (a lesson's explanation:
+    # the last part is the first drill).
+    part_starts: list[int] = field(default_factory=list)
 
 
 # What a reply says: its parts, or a coroutine that decides them first (a drill answer
@@ -219,8 +224,12 @@ class ConversationSession:
         self._scene: Scene | None = None
         self._goal_tracker: GoalTracker | None = None
         self._goal_tasks: set[asyncio.Task[None]] = set()
-        # Aria's voice speed for this call, relative to TTS_SPEED (a roleplay's level).
-        self._speech_speed = 1.0
+        # How Aria sounds in this call: speed (a roleplay's level), pauses and quotes.
+        self._voice = Voice(
+            pause_ms=s.tts_pause_ms,
+            quote_speed=s.tts_quote_speed,
+            quote_pause_ms=s.tts_quote_pause_ms,
+        )
         # Lesson: its state and row, the plan being written, the answer to the current
         # drill not graded yet, and the closing step (spaced review) once practice ends.
         self._lesson: Lesson | None = None
@@ -372,6 +381,8 @@ class ConversationSession:
             return False
         elif isinstance(msg, LessonSkipWarmup):
             await self._skip_warmup(msg)
+        elif isinstance(msg, LessonRepeat):
+            self._repeat_drill()
         return True
 
     async def _start(self, msg: SessionStart) -> None:
@@ -394,10 +405,11 @@ class ConversationSession:
                 await self._error("Unknown roleplay scenario.", code="unknown_scenario")
                 return
             scenario = found.at(level.id)
-            self._speech_speed = level.speech_speed
+            self._voice = replace(self._voice, speed=level.speech_speed, pause_ms=level.pause_ms)
             topic = None
         if mode == "lesson":
             topic = None
+            self._voice = replace(self._voice, pause_ms=self._c.settings.lesson_pause_ms)
         if row is not None:
             await asyncio.to_thread(store.reopen_session, self.session_id)
         else:
@@ -895,6 +907,21 @@ class ConversationSession:
         await self._send(lesson.update(datetime.now(UTC)))
         self._skip_task = asyncio.create_task(self._explain_when_ready(lesson))
 
+    def _repeat_drill(self) -> None:
+        """ "Repeat": Aria says the current exercise again. Ignored unless the call is
+        quiet (no reply, no learner turn in progress, nothing waiting for an answer), so
+        it never takes the place of a reply."""
+        line = self._lesson.repeat_line() if self._lesson is not None else None
+        if (
+            line is None
+            or not self._conversation_idle()
+            or self._answer_parts
+            or self._deferred_user_turn
+        ):
+            log.info("repeat ignored", extra={"has_drill": line is not None})
+            return
+        self._start_reply(TurnTiming(), scripted=line)
+
     async def _explain_when_ready(self, lesson: Lesson) -> None:
         if lesson.plan is None and self._plan_task is not None:
             await asyncio.wait({self._plan_task}, timeout=PLAN_WAIT_S)
@@ -903,15 +930,22 @@ class ConversationSession:
         await self._cancel_reply()
         self._start_reply(TurnTiming())
 
-    async def _after_explanation(self) -> None:
+    async def _after_explanation(self, reply: Reply) -> None:
         """At the end of the reply with the explanation (heard or talked over), the
-        practice starts: what the learner says next answers the first drill."""
+        practice starts: what the learner says next answers the first drill.
+
+        The reply is synthesized long before it is heard, so the update says from which
+        sentence on it applies (`starts_at`: the first drill): the app keeps the rule
+        card until Aria gets there."""
         lesson = self._lesson
         if lesson is None or not lesson.explanation_done(datetime.now(UTC)):
             return
         await self._save_lesson()
+        update = lesson.update(datetime.now(UTC))
+        if reply.part_starts and reply.part_starts[-1] < len(reply.sentences):
+            update["starts_at"] = {"turn_id": reply.idx, "idx": reply.part_starts[-1]}
         with contextlib.suppress(Exception):
-            await self._send(lesson.update(datetime.now(UTC)))
+            await self._send(update)
 
     async def _grade_answer(self, reply: Reply) -> list[Segment]:
         """Grades the answer to the current drill, records it and returns Aria's reply
@@ -1148,12 +1182,14 @@ class ConversationSession:
         self._hand_over_answer(self._reply_task, heard_before, drill=drill)
 
     async def _sentences(
-        self, segments: list[Segment], ctx: CallContext
+        self, segments: list[Segment], ctx: CallContext, starts: list[int]
     ) -> AsyncGenerator[Sentence]:
-        """The reply's sentences, part after part, numbered as one reply."""
+        """The reply's sentences, part after part, numbered as one reply. `starts` gets
+        the index of each part's first sentence."""
         assert self._tutor is not None
         offset = 0
         for i, segment in enumerate(segments):
+            starts.append(offset)
             merge = i > 0  # the history keeps the whole reply as one entry
             source = (
                 self._tutor.say(segment.text, merge)
@@ -1186,7 +1222,9 @@ class ConversationSession:
             if self._lesson is not None and self._lesson.phase == "explanation":
                 # The rule card shows up as Aria starts explaining.
                 await self._send(self._lesson.update(datetime.now(UTC)))
-            async with contextlib.aclosing(self._sentences(segments, ctx)) as sentences:
+            async with contextlib.aclosing(
+                self._sentences(segments, ctx, reply.part_starts)
+            ) as sentences:
                 async for sentence in sentences:
                     if timing.llm_first_sentence_ms is None:
                         timing.llm_first_sentence_ms = _ms_since(llm_start)
@@ -1220,7 +1258,7 @@ class ConversationSession:
             self._generating = False
             if reply.sentences:
                 await asyncio.to_thread(self._save_assistant_turn, reply, ctx, timing)
-            await self._after_explanation()
+            await self._after_explanation(reply)
             with contextlib.suppress(Exception):
                 end: dict[str, Any] = {"type": "tutor.turn_end", "turn_id": idx}
                 if reply.closing:
@@ -1235,7 +1273,9 @@ class ConversationSession:
         while (sentence := await queue.get()) is not None:
             start = time.perf_counter()
             try:
-                pcm = await self._c.tts.synthesize(sentence.text, self._speech_speed)
+                pcm = await synthesize_sentence(
+                    self._c.tts, sentence.text, self._voice, first=sentence.idx == 0
+                )
             except Exception:
                 log.exception("tts failed", extra={"idx": sentence.idx})
                 continue  # the text is already on screen; skip its audio

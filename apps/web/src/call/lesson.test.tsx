@@ -4,18 +4,31 @@ import { describe, expect, it } from 'vitest'
 import { SUMMARY } from '../analysis/fixtures'
 import { SummaryPanel } from '../analysis/SummaryPanel'
 import { parseServerMessage, type LessonSummary, type LessonUpdate } from '../ws/protocol'
-import { callReducer, initialCallState } from './callReducer'
+import { callReducer, initialCallState, type CallState } from './callReducer'
 import {
   formatCountdown,
   formatDue,
   latestAttempt,
   parseNextLesson,
+  quotes,
+  quotesIn,
   reasonText,
+  sayingDrill,
   stepIndex,
 } from './lesson'
 import { DrillCard, LessonCard, LessonPill, RuleCard } from './LessonParts'
 
 const noop = () => undefined
+
+const DRILL: NonNullable<LessonUpdate['drill']> = {
+  n: 2,
+  skill: 'prepositions',
+  type: 'fix',
+  shown: "I'm good in cooking.",
+  instruction: 'One word is wrong.',
+  task_es: 'Una palabra está mal: corrígela.',
+  attempt: 2,
+}
 
 const WARMUP: LessonUpdate = {
   type: 'lesson.update',
@@ -51,7 +64,7 @@ const PRACTICE: LessonUpdate = {
       ],
     },
   ],
-  drill: { n: 2, skill: 'prepositions', type: 'fix', shown: "I'm good in cooking.", attempt: 2 },
+  drill: DRILL,
   attempts: [
     {
       n: 1,
@@ -109,12 +122,37 @@ describe('lesson helpers', () => {
 
   it('shows the last answer only while it is about the drill on screen or the one before', () => {
     expect(latestAttempt(PRACTICE)?.n).toBe(2)
-    const drill = { n: 4, skill: 'prepositions', type: 'use' as const, shown: 'Q', attempt: 1 }
+    const drill = {
+      n: 4,
+      skill: 'prepositions',
+      type: 'use' as const,
+      shown: 'Q',
+      instruction: 'Q',
+      task_es: '',
+      attempt: 1,
+    }
     const later = { ...PRACTICE, drill }
     expect(latestAttempt(later)).toBeNull()
     const done = { ...PRACTICE, phase: 'wrap_up' as const, drill: null, drills: 2 }
     expect(latestAttempt(done)?.n).toBe(2)
     expect(stepIndex('practice')).toBe(2)
+  })
+})
+
+describe('quotes', () => {
+  it('finds what Aria quotes, not apostrophes', () => {
+    expect(quotesIn('You said "depends of", but we say “depends on”.')).toEqual([
+      'depends of',
+      'depends on',
+    ])
+    expect(quotesIn("We say 'went'. Don't worry, it's fine.")).toEqual(['went'])
+    expect(quotes('We say "on".', 'It depends on the weather')).toBe(true)
+    expect(quotes('We say "on".', 'I want it')).toBe(false)
+    expect(quotes(null, 'x')).toBe(false)
+    // Her own question is the drill too (not a quote).
+    expect(sayingDrill('What did you do last Saturday?', 'What did you do last Saturday?')).toBe(
+      true,
+    )
   })
 })
 
@@ -125,6 +163,37 @@ describe('lesson messages', () => {
     expect(parseServerMessage(JSON.stringify({ type: 'lesson.update', phase: 'x' }))).toBeNull()
     const state = callReducer(initialCallState, { type: 'server', msg: WARMUP })
     expect(state.lesson).toEqual(WARMUP)
+  })
+
+  it('keeps the rule card until Aria gets to the first drill', () => {
+    const audio = { input: true, output: true, input_sample_rate: 16000, output_sample_rate: 24000 }
+    const voice: CallState = { ...initialCallState, audio, lesson: WARMUP }
+    const practice: LessonUpdate = { ...PRACTICE, starts_at: { turn_id: 3, idx: 5 } }
+    const server = (state: CallState, msg: LessonUpdate) =>
+      callReducer(state, { type: 'server', msg })
+    const started = (state: CallState, idx: number) =>
+      callReducer(state, { type: 'audio.started', turnId: 3, idx })
+
+    let state = server(voice, practice)
+    expect(state.lesson).toBe(WARMUP) // the explanation is still playing
+    state = callReducer(state, { type: 'server', msg: { type: 'tutor.turn_end', turn_id: 3 } })
+    state = started(state, 4)
+    expect(state.lesson).toBe(WARMUP)
+    state = started(state, 5)
+    expect(state.lesson).toBe(practice)
+    expect(state.pendingLesson).toBeNull()
+
+    // Heard already, the end of the audio, or a barge-in: due at once.
+    expect(server(started(voice, 6), practice).lesson).toBe(practice)
+    expect(callReducer(server(voice, practice), { type: 'audio.idle' }).lesson).toBe(practice)
+    const cut = callReducer(server(voice, practice), { type: 'barge_in', turnId: 3, playedIdx: 1 })
+    expect(cut.lesson).toBe(practice)
+    // Text only: at the end of the reply.
+    const text = server({ ...voice, audio: { ...audio, input: false, output: false } }, practice)
+    const ended = callReducer(text, { type: 'server', msg: { type: 'tutor.turn_end', turn_id: 3 } })
+    expect(ended.lesson).toBe(practice)
+    // A newer update without starts_at replaces the waiting one.
+    expect(server(server(voice, practice), PRACTICE).pendingLesson).toBeNull()
   })
 
   it('waits for Aria after "skip warm-up" without expecting a transcript', () => {
@@ -156,6 +225,33 @@ describe('lesson parts', () => {
     expect(html).toContain('data-result="incorrect"')
     expect(html).toContain('Se dice &quot;good at&quot;.')
     expect(renderToStaticMarkup(<DrillCard lesson={WARMUP} />)).toBe('')
+  })
+
+  it('shows the task in Spanish and a Repeat button that waits for silence', () => {
+    const html = renderToStaticMarkup(
+      <DrillCard lesson={PRACTICE} canRepeat={false} onRepeat={noop} />,
+    )
+    expect(html).toContain('lang="es">Una palabra está mal: corrígela.')
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Repeat<\/button>/)
+    const ready = renderToStaticMarkup(<DrillCard lesson={PRACTICE} canRepeat onRepeat={noop} />)
+    expect(ready).not.toContain('disabled')
+    // No task_es (an older plan): the English task.
+    const old = { ...PRACTICE, drill: { ...DRILL, task_es: '' } }
+    expect(renderToStaticMarkup(<DrillCard lesson={old} />)).toContain('One word is wrong.')
+  })
+
+  it('lights up the drill and the example Aria is quoting', () => {
+    const drill = renderToStaticMarkup(
+      <DrillCard lesson={PRACTICE} speaking={'One word is wrong. "I\'m good in cooking."'} />,
+    )
+    expect(drill).toContain('data-speaking="true"')
+    expect(
+      renderToStaticMarkup(<DrillCard lesson={PRACTICE} speaking="Next one." />),
+    ).not.toContain('data-speaking')
+    const rule = renderToStaticMarkup(
+      <RuleCard lesson={PRACTICE} speaking={'You said "it depends of the weather".'} />,
+    )
+    expect(rule).toContain('data-speaking="true"')
   })
 
   it('shows the rule with the learner’s own examples', () => {

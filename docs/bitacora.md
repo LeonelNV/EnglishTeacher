@@ -632,4 +632,37 @@ Cada corrida completa (32 llamadas con juez) costó unos $0.17; las dos, $0.34. 
 
 **Costo:** una lección completa costó $0.0054: el plan $0.0016, 6 calificaciones $0.0017, el tutor $0.0013 y el análisis del calentamiento $0.0008. El gasto total va en $2.04 de $5.
 
+### Ajustes tras la primera prueba del aprendiz
+
+El aprendiz hizo dos lecciones y dijo que se sentía raro: a veces no sabía qué contestar, la voz plana hacía que un error citado sonara como si Aria lo dijera, y sin pausas un principiante se pierde. Revisando sus dos lecciones, la causa principal eran los ejercicios:
+
+- Practicaban ejemplos que la explicación hablada no mencionó (solo estaban en la tarjeta).
+- Un `transform` pedía "la frase correcta" sin decir cuál cambio hacer.
+- Un ejercicio salió de una corrección discutible del analizador: el aprendiz contestó con inglés correcto y se calificó mal dos veces.
+- Una pregunta `use` se podía contestar bien sin la estructura (un plural no lleva artículo) y también se calificó mal.
+- Otra instrucción daba la respuesta, y en la voz no se distinguía dónde terminaba la instrucción y empezaba la oración.
+
+**Cambios:**
+
+- *Plan.* La explicación cita cada ejemplo que se queda, entre comillas. Cada ejercicio practica algo explicado, y se descartan los ejemplos cuyo original ya es correcto. `transform` dice qué cambiar, sin las palabras nuevas, y solo se usa si el cambio tiene una respuesta natural. `use` solo se usa con preguntas que necesitan la estructura. `fix` dice qué tipo de error hay, no cuál. La instrucción ya no trae la oración: Aria la dice después, como cita. Hay una tarea en español para la pantalla (`task_es`).
+- *Evaluador.* En un `use`, una respuesta correcta y natural cuenta como bien aunque no necesite la estructura.
+- *Voz* ([speech.py](../apps/api/app/services/speech.py)). Una pausa antes de cada oración menos la primera: 700 ms en lecciones, 350 ms en la plática y según el nivel en el roleplay. El texto entre comillas se dice aparte, a 0.85 de la velocidad, con 250 ms de silencio alrededor. Con la versión anterior, Whisper transcribía la cita "it depends of the weather" como "it depends on the weather": el error citado no se alcanzaba a oír. Ahora se oye.
+- *Pantalla.* La tarjeta del ejercicio muestra la tarea en español y un botón *Repeat*, que funciona solo con la llamada en silencio. El ejemplo o la oración que Aria está citando se ilumina.
+- *Un error que encontró la prueba E2E.* El servidor sintetiza la explicación en 2 o 3 s y enseguida avisaba que empezaba la práctica. En el celular, la tarjeta de la regla se cambiaba por la del ejercicio unos 20 s antes de que Aria terminara de explicar. Ahora ese aviso trae la oración desde la que vale (`starts_at`), y la app lo aplica cuando Aria llega ahí.
+
+En 6 planes con el modelo real, las explicaciones citaron todos los ejemplos y los `fix` dijeron el tipo de error sin darlo. Los `transform` siguen pareciéndose a un `fix` con pista. Es el límite de Flash-Lite, y para un principiante se entienden.
+
+**Otra voz.** Se comparó Kokoro con Gemini TTS, que acepta una instrucción de estilo ("más lento, como citando") con la misma clave de Gemini. Se usaron las mismas 7 oraciones de una lección inventada, una petición por oración como en una llamada:
+
+| Voz | Primer audio por oración | Costo aprox. por lección | Notas |
+|---|---|---|---|
+| Kokoro (local, GPU) | ~0.1 s | $0 | Plana; con pausas y citas aparte ya se distinguen |
+| Gemini 3.8 Flash TTS (streaming) | 1.2–1.6 s | ~$0.04 | La más natural; la cita sí suena distinta |
+| Gemini 3.8 Flash-Lite TTS (streaming) | 1.0–1.9 s | ~$0.025 | Se saltó un fragmento ("First one.") |
+
+- La instrucción de estilo no puede ir en el texto: las dos versiones la leían en voz alta. Va en `speech_metadata.style`, que solo está documentado en la API de *Interactions*. Sin streaming, cada oración tardaba de 2.2 a 5.6 s.
+- El costo supone unos 3 minutos de voz de Aria por lección, a unos 24 tokens de audio por segundo. Los precios son de fuentes de terceros sin verificar: $6 por millón de tokens de audio para Flash-Lite y $9 para Flash, y suben al doble el 1 de enero de 2027. La lección entera cuesta hoy $0.005.
+- Las pruebas de voz costaron unos $0.09 fuera del registro de gasto de la app.
+- **Decisión:** se queda Kokoro. Gemini sumaría cerca de 1 s a cada respuesta y multiplicaría por 5 a 10 el costo de una lección. Usarla solo en las líneas preparadas de la lección pondría dos voces distintas en la misma llamada.
+
 **Pendiente:** algunas correcciones viejas del analizador son discutibles (cambian una expresión correcta por otra que también lo es). El plan debería descartarlas y no siempre lo hace. La fase 4b mide al evaluador de ejercicios con un set etiquetado.

@@ -5,6 +5,7 @@
 # learner:       ends tutor.md's "a Spanish-speaking learner whose English is at ..."
 # aria:          how Aria talks and how easy she makes the scene (modes/roleplay.md)
 # speech_speed:  Aria's voice speed, relative to TTS_SPEED
+# pause_ms:      silence between Aria's sentences (TTS_PAUSE_MS outside a roleplay)
 # hint_after_s:  a hint shows by itself after this many seconds of silence (0 = only
 #                when the learner taps Hint)
 
@@ -16,6 +17,7 @@ A2:
     a few words. Be patient and helpful: if they hesitate, offer two options to choose
     from. If there is a complication, offer them a simple way out.
   speech_speed: 0.9
+  pause_ms: 600
   hint_after_s: 6
 
 B1:
@@ -24,6 +26,7 @@ B1:
     Use clear, everyday English with common expressions. Be friendly and cooperative,
     and give them natural chances to reach their goals.
   speech_speed: 1.0
+  pause_ms: 350
   hint_after_s: 8
 
 B2:
@@ -33,6 +36,7 @@ B2:
     details and reasons the way a real person in your role would ("Which one?", "Why
     not?"), so they have to explain themselves.
   speech_speed: 1.0
+  pause_ms: 300
   hint_after_s: 10
 
 C1:
@@ -43,4 +47,5 @@ C1:
     person would, so they have to explain, insist politely or persuade you. If there is
     a complication, let them find the solution.
   speech_speed: 1.0
+  pause_ms: 250
   hint_after_s: 15

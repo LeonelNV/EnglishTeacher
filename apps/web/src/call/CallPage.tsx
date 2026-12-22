@@ -70,6 +70,15 @@ const PHASE_LABEL: Record<CallPhase, string> = {
  * phone (PLAN_V2.md, section 4.2) Aria fills the screen, the controls are at the
  * bottom in thumb reach and the transcript is a bottom sheet over her.
  */
+/** The sentence of Aria's whose audio is playing now, if any. */
+function playingText(state: CallState): string | null {
+  const playing = state.tutorAudio
+  if (!playing) return null
+  const entry = state.entries.find((e) => e.kind === 'tutor' && e.turnId === playing.turnId)
+  if (entry?.kind !== 'tutor') return null
+  return entry.sentences.find((s) => s.idx === playing.idx)?.text ?? null
+}
+
 /** Aria's size: smaller beside a scene or lesson cards. */
 function avatarClass(wide: boolean, scene: boolean, lesson: LessonUpdate | null): string {
   if (wide) return scene || lesson ? 'w-44 lg:w-60' : 'w-44 sm:w-60'
@@ -235,6 +244,10 @@ export function CallPage() {
     callRef.current?.skipWarmup()
   }
 
+  function repeatDrill() {
+    callRef.current?.repeatDrill()
+  }
+
   const corrections = countCorrections(state)
   function changeSheet(open: boolean) {
     setSheetOpen(open)
@@ -314,6 +327,16 @@ export function CallPage() {
 
   const lesson = state.status === 'paused' ? null : state.lesson
   const canSkip = active && !skipped && lesson?.phase === 'warmup'
+  // "Repeat" only while nobody talks: it must never take the place of a reply.
+  const canRepeat =
+    active &&
+    lesson?.phase === 'practice' &&
+    lesson.drill !== null &&
+    !state.waitingForTutor &&
+    !state.userSpeaking &&
+    state.pendingSends === 0 &&
+    state.tutorAudio === null
+  const speaking = playingText(state)
   const met = state.goals?.met ?? []
   const sceneComplete = state.goals?.complete ?? false
   const hintCard = hint.current && <HintCard hint={hint.current} onClose={hint.close} />
@@ -415,10 +438,15 @@ export function CallPage() {
             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
               <div className="flex flex-col gap-3">
                 <LessonCard lesson={lesson} canSkip={canSkip} onSkip={skipWarmup} />
-                <DrillCard lesson={lesson} />
+                <DrillCard
+                  lesson={lesson}
+                  speaking={speaking}
+                  canRepeat={canRepeat}
+                  onRepeat={repeatDrill}
+                />
               </div>
               {stage}
-              <RuleCard lesson={lesson} />
+              <RuleCard lesson={lesson} speaking={speaking} />
             </div>
           ) : (
             stage
@@ -466,9 +494,14 @@ export function CallPage() {
               <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-1 pt-1">
                 <LessonPill lesson={lesson} canSkip={canSkip} onSkip={skipWarmup} />
                 {lesson.phase === 'explanation' ? (
-                  <RuleCard lesson={lesson} compact />
+                  <RuleCard lesson={lesson} compact speaking={speaking} />
                 ) : (
-                  <DrillCard lesson={lesson} />
+                  <DrillCard
+                    lesson={lesson}
+                    speaking={speaking}
+                    canRepeat={canRepeat}
+                    onRepeat={repeatDrill}
+                  />
                 )}
               </div>
             )}

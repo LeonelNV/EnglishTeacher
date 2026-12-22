@@ -44,6 +44,8 @@ export type ClientMessage =
   | { type: 'pong'; id: number }
   /** Lesson: go straight to the explanation (stops Aria like barge-in). */
   | { type: 'lesson.skip_warmup'; turn_id?: number; played_idx?: number | null }
+  /** Lesson: say the current exercise again (only while nobody is talking). */
+  | { type: 'lesson.repeat' }
 
 export interface AudioCapabilities {
   /** The server transcribes speech (STT enabled). */
@@ -135,6 +137,11 @@ export interface LessonUpdate {
   warmup_left_s: number
   /** Added by the app when it arrives: Date.now() at the end of the warm-up. */
   warmup_ends_at?: number
+  /**
+   * Applies once Aria starts saying this sentence (the reply arrives long before it is
+   * heard): the rule card stays until she gets to the first drill.
+   */
+  starts_at?: { turn_id: number; idx: number }
   /** The plan (explanation and drills) is ready. */
   ready: boolean
   /** The rule card, from the explanation on. */
@@ -154,6 +161,10 @@ export interface LessonUpdate {
     skill: string
     type: 'transform' | 'use' | 'fix'
     shown: string
+    /** What Aria says to set the task. */
+    instruction: string
+    /** The task in Spanish (empty in lessons planned before it existed). */
+    task_es: string
     /** 1, or 2 for the second (and last) try. */
     attempt: number
   } | null

@@ -319,9 +319,19 @@ class PlanSkill(BaseModel):
 class PlanDrill(BaseModel):
     skill: str
     type: DrillType
+    # What Aria says to set the task. For `transform` and `fix`, without the sentence:
+    # she says it after, as a quote.
     instruction: str = Field(min_length=1, max_length=400)
+    # The sentence to change or fix, or the question (`use`).
     shown: str = Field(min_length=1, max_length=240)
     expected: str = Field(min_length=1, max_length=240)
+    # The task in Spanish, for the screen (empty in plans from before it existed).
+    task_es: str = Field(default="", max_length=240)
+
+    @property
+    def quotes_sentence(self) -> bool:
+        """Aria says the sentence as a quote: one to change or fix, not her question."""
+        return self.type != "use"
 
 
 class LessonPlan(BaseModel):
@@ -358,12 +368,52 @@ def fit_plan(plan: LessonPlan, skills: Sequence[str], drills: int) -> LessonPlan
     if not [*parser.feed(plan.explanation), *parser.flush()]:
         raise ValueError("plan has an empty explanation")
     fitted = [
-        _hide_answer(
-            d.model_copy(update={"skill": by_key.get(_skill_key(d.skill), skills[i % len(skills)])})
+        _without_sentence(
+            _hide_answer(
+                d.model_copy(
+                    update={"skill": by_key.get(_skill_key(d.skill), skills[i % len(skills)])}
+                )
+            )
         )
         for i, d in enumerate(plan.drills[:drills])
     ]
     return plan.model_copy(update={"skills": [cards[s] for s in skills], "drills": fitted})
+
+
+def _task_line(drill: PlanDrill) -> str:
+    """What Aria says for a drill: the task, then the sentence in quotes (said apart and
+    slower, see app/services/speech.py) or her question."""
+    tag = f"[{Emotion.EXPLAINING.value}]"
+    if drill.quotes_sentence:
+        return f'{tag} {drill.instruction} {tag} "{drill.shown}"'
+    if _contains(_words(drill.instruction), _words(drill.shown)):
+        return f"{tag} {drill.instruction}"  # the question is already in it
+    return f"{tag} {drill.instruction} {tag} {drill.shown}"
+
+
+def _without_sentence(drill: PlanDrill) -> PlanDrill:
+    """The instruction without the sentence the model sometimes left in it ("Fix this
+    sentence: He go home."): Aria says the sentence apart, as a quote."""
+    if not drill.quotes_sentence:
+        return drill
+    sentence = drill.shown.strip().rstrip(".!?")
+    match = re.search(re.escape(sentence), drill.instruction, re.I) if sentence else None
+    if match is None:
+        return drill
+    task = (drill.instruction[: match.start()] + drill.instruction[match.end() :]).strip(" .:,;")
+    if not _HAS_LETTERS.search(task):
+        task = _DEFAULT_TASK[drill.type]
+    elif task[-1] not in ".!?":
+        task += "."
+    return drill.model_copy(update={"instruction": task})
+
+
+_HAS_LETTERS = re.compile(r"[A-Za-z]{3,}")
+_DEFAULT_TASK: dict[DrillType, str] = {
+    "transform": "Change this sentence.",
+    "fix": "Fix this sentence.",
+    "use": "Answer this question.",
+}
 
 
 def _hide_answer(drill: PlanDrill) -> PlanDrill:
@@ -618,8 +668,14 @@ class Lesson:
             if self.drill_idx == last
             else "Next one."
         )
-        tag = f"[{Emotion.EXPLAINING.value}]"
-        return f"{tag} {intro} {tag} {drill.instruction}"
+        return f"[{Emotion.EXPLAINING.value}] {intro} {_task_line(drill)}"
+
+    def repeat_line(self) -> str | None:
+        """The current drill again ("Repeat"), or None outside the practice."""
+        drill = self.current_drill
+        if drill is None or not self.answers_are_drills:
+            return None
+        return f"[{Emotion.EXPLAINING.value}] Sure, here it is again. {_task_line(drill)}"
 
     def advance(self, graded: DrillEval | None, answer: str, now: datetime) -> list[Segment]:
         """Records the grade of an answer to the current drill and returns Aria's reply:
@@ -715,6 +771,8 @@ class Lesson:
                 "skill": drill.skill,
                 "type": drill.type,
                 "shown": drill.shown,
+                "instruction": drill.instruction,
+                "task_es": drill.task_es,
                 "attempt": self.attempt,
             }
         return payload

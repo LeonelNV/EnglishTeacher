@@ -141,6 +141,13 @@ export class VoiceCall {
     this.dispatch({ type: 'lesson.skipping' })
   }
 
+  /** Lesson: Aria says the current exercise again. */
+  repeatDrill(): void {
+    if (!this.live || !this.client) return
+    this.client.send({ type: 'lesson.repeat' })
+    this.dispatch({ type: 'lesson.skipping' })
+  }
+
   async setMuted(muted: boolean): Promise<void> {
     this.muted = muted
     if (!this.vad) return

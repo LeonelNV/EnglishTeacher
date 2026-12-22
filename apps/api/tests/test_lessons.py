@@ -263,6 +263,40 @@ def test_the_screen_never_gives_a_drills_answer_away() -> None:
     ]
 
 
+def test_aria_says_the_task_then_the_sentence_as_a_quote() -> None:
+    raw = plan_dict()
+    # Seen with the real model: the sentence inside the instruction.
+    raw["drills"][0] |= {
+        "instruction": "Fix this sentence that has a word you do not need: Please go back home.",
+        "shown": "Please go back home.",
+    }
+    raw["drills"][1] |= {"instruction": "He go to work.", "shown": "He go to work."}
+    raw["drills"][2] |= {
+        "type": "use",
+        "instruction": "What did you do last Saturday?",
+        "shown": "What did you do last Saturday?",
+    }
+    fitted = fit_plan(LessonPlan.model_validate(raw), ["prepositions"], 4)
+    tasks = [d.instruction for d in fitted.drills]
+    assert tasks[:3] == [
+        "Fix this sentence that has a word you do not need.",
+        "Fix this sentence.",  # nothing left but the sentence: a plain task
+        "What did you do last Saturday?",  # a question stays whole
+    ]
+    lsn = Lesson([target()], warmup_s=0, drills=4, started_at=NOW, plan=fitted, skip=True)
+    lsn.start_explanation(NOW)
+    lsn.explanation_done(NOW)
+    assert lsn.repeat_line() == (
+        "[explaining] Sure, here it is again. [explaining] Fix this sentence that has a "
+        'word you do not need. [explaining] "Please go back home."'
+    )
+    lsn.drill_idx = 2
+    assert lsn.repeat_line() == (
+        "[explaining] Sure, here it is again. [explaining] What did you do last Saturday?"
+    )
+    assert Lesson([target()], warmup_s=0, drills=4, started_at=NOW).repeat_line() is None
+
+
 def target(skill: str = "prepositions", own: bool = True) -> LessonTarget:
     examples = [Example(original="depends of", correction="depends on", explanation_es="x")]
     return LessonTarget(skill, "grammar", "weakest", 0.3, examples, own)
@@ -305,7 +339,10 @@ def test_the_explanation_reply_reacts_explains_and_gives_the_first_drill() -> No
     assert segments == [
         Ask(WARMUP_OVER_NOTE),
         Say(EXPLANATION),
-        Say("[explaining] First one. [explaining] Drill 1: fix this sentence."),
+        Say(
+            "[explaining] First one. [explaining] Drill 1: fix this sentence. "
+            '[explaining] "Sentence 1"'
+        ),
     ]
     assert lsn.phase == "explanation" and lsn.answers_are_drills
     assert lsn.explanation_done(NOW + timedelta(seconds=200))
@@ -320,7 +357,7 @@ def test_drills_get_feedback_one_more_try_and_a_wrap_up() -> None:
     lsn = lesson(phase="practice")
     assert texts(lsn.advance(graded("correct", "Great!"), "a1", NOW)) == [
         "[happy] Great!",
-        "[explaining] Next one. [explaining] Drill 2: fix this sentence.",
+        '[explaining] Next one. [explaining] Drill 2: fix this sentence. [explaining] "Sentence 2"',
     ]
     assert texts(lsn.advance(graded("incorrect", "Use on."), "a2", NOW)) == [
         f"[encouraging] Use on. {TRY_AGAIN}"
@@ -328,7 +365,7 @@ def test_drills_get_feedback_one_more_try_and_a_wrap_up() -> None:
     assert lsn.attempt == 2
     assert texts(lsn.advance(graded("partially_correct", "It's on."), "a2b", NOW)) == [
         "[encouraging] It's on.",
-        "[explaining] Next one. [explaining] Drill 3: fix this sentence.",
+        '[explaining] Next one. [explaining] Drill 3: fix this sentence. [explaining] "Sentence 3"',
     ]
     assert texts(lsn.advance(graded("correct", "Yes!"), "a3", NOW))[1].startswith(
         "[explaining] Last one."
@@ -354,7 +391,7 @@ def test_an_answer_that_is_no_attempt_gets_the_drill_again_then_moves_on() -> No
     second = lsn.advance(graded("not_an_attempt", ""), "no sé", NOW)
     assert texts(second) == [
         MOVE_ON,
-        "[explaining] Next one. [explaining] Drill 2: fix this sentence.",
+        '[explaining] Next one. [explaining] Drill 2: fix this sentence. [explaining] "Sentence 2"',
     ]
     assert lsn.first_results == ["incorrect"]
 
@@ -406,6 +443,8 @@ def test_the_update_shows_the_card_and_the_drill_only_when_due() -> None:
         "skill": "prepositions",
         "type": "fix",
         "shown": "Sentence 1",
+        "instruction": "Drill 1: fix this sentence.",
+        "task_es": "",
         "attempt": 1,
     }
 
@@ -528,6 +567,28 @@ def tutor_calls(provider: FakeProvider) -> list[Any]:
     return [c for c in provider.calls if c[0]["content"].startswith("You are Aria")]
 
 
+def test_repeat_says_the_exercise_again_only_during_the_practice(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    provider.json_replies = [plan_json(), evaluation("correct", "Great job!")]
+    with client.websocket_connect("/ws/session") as ws:
+        start_lesson(ws)
+        ws.send_json({"type": "lesson.repeat"})  # warm-up: nothing to repeat
+        explained = answer(ws, "I went to the park.")
+        assert "Sure, here it is again." not in said(explained)
+        ws.send_json({"type": "lesson.repeat"})
+        again = collect(ws, has("tutor.turn_end"))
+        assert said(again) == [
+            "Sure, here it is again.",
+            "Drill 1: fix this sentence.",
+            '"Sentence 1"',
+        ]
+        # The repeat is not an answer: the next one still answers drill 1.
+        graded = answer(ws, "It depends on the weather.")
+        assert said(graded)[:2] == ["Great job!", "Next one."]
+        assert last_update(graded)["attempts"][0]["n"] == 1
+
+
 def test_a_whole_lesson(client: TestClient, provider: FakeProvider) -> None:
     provider.json_replies = [
         plan_json(),
@@ -556,18 +617,25 @@ def test_a_whole_lesson(client: TestClient, provider: FakeProvider) -> None:
             "Now let's practice.",
             "First one.",
             "Drill 1: fix this sentence.",
+            '"Sentence 1"',
         ]
-        assert [m["idx"] for m in explained if m["type"] == "tutor.sentence"] == list(range(7))
+        assert [m["idx"] for m in explained if m["type"] == "tutor.sentence"] == list(range(8))
         assert tutor_calls(provider)[1][-1]["content"].endswith(WARMUP_OVER_NOTE)
-        explaining, practicing = [m for m in explained if m["type"] == "lesson.update"]
+        # The "plan ready" update can arrive after the explanation started: another copy.
+        updates = [m for m in explained if m["type"] == "lesson.update"]
+        explaining, practicing = updates[0], updates[-1]
         assert explaining["phase"] == "explanation" and explaining["explanation"]
         # Once the explanation is over, the practice starts (before the turn ends).
         assert practicing["phase"] == "practice" and practicing["drill"]["n"] == 1
+        # It applies once Aria gets to the drill ("First one."), not when it arrives.
+        turn = next(m["turn_id"] for m in explained if m["type"] == "tutor.sentence")
+        assert practicing["starts_at"] == {"turn_id": turn, "idx": 5}
 
         assert said(answer(ws, "It depends on the weather.")) == [
             "Great job!",
             "Next one.",
             "Drill 2: fix this sentence.",
+            '"Sentence 2"',
         ]
         retry = answer(ws, "Good of cooking.")
         assert said(retry) == ["Not with of.", "Try it again."]
@@ -582,6 +650,8 @@ def test_a_whole_lesson(client: TestClient, provider: FakeProvider) -> None:
             "skill": "prepositions",
             "type": "fix",
             "shown": "Sentence 3",
+            "instruction": "Drill 3: fix this sentence.",
+            "task_es": "",
             "attempt": 1,
         }
         answer(ws, "Sentence three fixed.")

@@ -93,3 +93,34 @@ export function formatDue(iso: string, now: Date = new Date()): string {
 function startOfDay(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
 }
+
+// "double", “curly” or 'single' quotes; apostrophes (don't) are not quotes. The same
+// rule as the server's, which says quoted text apart (apps/api/app/services/speech.py).
+const QUOTE = /"([^"]+)"|“([^”]+)”|(?<![\w'])'([^']+)'(?![\w'])/g
+
+/** The text Aria quotes in a sentence. */
+export function quotesIn(text: string): string[] {
+  return [...text.matchAll(QUOTE)].map((m) =>
+    ((m.slice(1) as (string | undefined)[]).find(Boolean) ?? '').trim(),
+  )
+}
+
+function words(text: string): string {
+  return (text.toLowerCase().match(/[a-z0-9']+/g) ?? []).join(' ')
+}
+
+/** True if `sentence` (what Aria is saying) quotes `text`, or a part of it. */
+export function quotes(sentence: string | null, text: string): boolean {
+  const target = words(text)
+  if (!sentence || !target) return false
+  return quotesIn(sentence).some((q) => {
+    const quoted = words(q)
+    return quoted !== '' && (quoted === target || ` ${target} `.includes(` ${quoted} `))
+  })
+}
+
+/** True while Aria is saying the drill: its sentence as a quote, or her question. */
+export function sayingDrill(sentence: string | null, shown: string): boolean {
+  if (!sentence) return false
+  return quotes(sentence, shown) || (words(shown) !== '' && words(sentence).includes(words(shown)))
+}
