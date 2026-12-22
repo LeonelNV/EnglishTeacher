@@ -105,6 +105,16 @@ class Settings(BaseSettings):
     # after this many seconds of silence (0 = the learner hangs up).
     roleplay_end_after_s: float = 2.0
 
+    # Lessons (PLAN_V2.md, section 6). Skills taught per lesson (1 or 2), the free
+    # warm-up before the explanation (seconds) and the spoken drills after it.
+    lesson_skills: int = 1
+    lesson_warmup_s: float = 180.0
+    lesson_drills: int = 4
+    # Spaced review (Leitner): days until the next review in each box, and the share
+    # of drills right on the first try that moves a skill up a box.
+    lesson_review_days: list[int] = [1, 3, 7, 14, 30]
+    lesson_pass_ratio: float = 0.8
+
     # Infra
     database_url: str = "sqlite:///./data/tutor.db"
     log_level: str = "INFO"

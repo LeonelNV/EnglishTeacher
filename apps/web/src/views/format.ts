@@ -26,7 +26,8 @@ export function formatNumber(value: number | null, digits = 0): string {
   return value === null ? '—' : value.toFixed(digits)
 }
 
-/** "Free talk", or "Roleplay" with the scene's title on a second line. */
+/** "Free talk", "Roleplay" or "Lesson". */
 export function modeLabel(mode: string | undefined): string {
-  return mode === 'roleplay' ? 'Roleplay' : 'Free talk'
+  if (mode === 'roleplay') return 'Roleplay'
+  return mode === 'lesson' ? 'Lesson' : 'Free talk'
 }

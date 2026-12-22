@@ -4,6 +4,7 @@ transcription, analyzer, profile updates, `analysis.result` and `session.summary
 import json
 import time
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -279,3 +280,23 @@ def test_a_resumed_call_keeps_analyzing_into_the_same_session(
     # Both answers, before and after the cut, belong to the call and its summary.
     assert len(container.store.session_errors(session_id)) == 2
     assert summary["stats"]["answers"] == 2
+
+
+def test_an_error_sends_its_reviewed_skill_back_to_box_one(
+    client: TestClient, container: Container, provider: FakeProvider, literal: FakeSTT
+) -> None:
+    store = container.store
+    later = datetime.now(UTC) + timedelta(days=14)
+    store.set_skill_review("local", "missing_subject", 4, later, "passed")
+    store.set_skill_review("local", "articles", 3, later, "passed")
+    provider.json_replies = [json.dumps(ERRORS)]
+    literal.texts = ["Today are playing", "the Miami Heat."]
+    with client.websocket_connect("/ws/session") as ws:
+        start(ws)
+        speak(ws)
+        speak(ws)
+        receive_until_turn_end(ws)
+        receive_until(ws, "analysis.result")
+        hang_up(ws)
+    reviews = {r.skill: (r.box, r.last_result) for r in store.skill_reviews("local")}
+    assert reviews == {"missing_subject": (1, "call_error"), "articles": (3, "passed")}

@@ -13,6 +13,12 @@ Resume (PLAN_V2.md, section 4.3): a call cut off by `session.pause` (phone locke
 by a lost connection continues on a new socket opened with `?resume=<session_id>`,
 within RESUME_WINDOW_S: same session, history reloaded from the database. If the old
 socket is still open (a half-dead mobile connection), the new one takes over.
+
+Lessons (PLAN_V2.md, section 6; app/services/lessons.py): the warm-up is a normal
+conversation. Once it is over, a reply is made of parts: scripted ones (the
+explanation, the drills, the feedback) and ones the tutor model writes. From the
+explanation on, each learner answer is a drill answer: transcribed word for word,
+graded, and never sent to the error analysis.
 """
 
 import asyncio
@@ -21,6 +27,7 @@ import logging
 import statistics
 import time
 import uuid
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,21 +39,44 @@ from starlette.types import Message
 
 from app.audio import MAX_TURN_BYTES, STT_SAMPLE_RATE, TTS_SAMPLE_RATE, pack_audio_frame
 from app.logging_config import session_id_var, turn_id_var
-from app.models import TurnMetrics
+from app.models import DrillAttempt, LessonSession, SkillObservation, TurnMetrics
 from app.providers.llm import LLMError
 from app.providers.stt import Word
 from app.services.audio_log import AudioLog
 from app.services.container import Container
+from app.services.lessons import (
+    Ask,
+    Attempt,
+    DrillEval,
+    DrillEvaluator,
+    Lesson,
+    LessonPlanner,
+    PlanDrill,
+    Say,
+    Segment,
+    choose_skills,
+    lesson_passed,
+    next_review,
+    targets_for,
+)
 from app.services.llm_client import CallContext
 from app.services.profile import profile_summary, session_summary
 from app.services.roleplay import GoalTracker, Scene
-from app.services.scenarios import Scenario, level_settings, scenarios, unused_phrases
+from app.services.scenarios import (
+    FREE_TALK_LEVEL,
+    Scenario,
+    level_settings,
+    levels,
+    scenarios,
+    unused_phrases,
+)
 from app.services.sentence_parser import Sentence
 from app.services.turn_taking import looks_unfinished
 from app.services.tutor import CALL_RESUMED, Tutor
-from app.ws.analysis import AnswerAnalysis, AnswerPart
+from app.ws.analysis import VERBATIM_PROMPT, AnswerAnalysis, AnswerPart
 from app.ws.protocol import (
     ClientMetrics,
+    LessonSkipWarmup,
     Pong,
     SessionEnd,
     SessionPause,
@@ -67,6 +97,16 @@ USER_ID = "local"
 TAKEOVER_TIMEOUT_S = 5.0
 # Close code for a socket replaced by a resumed one (application range 4000-4999).
 CLOSE_TAKEN_OVER = 4000
+# Lesson: tries at writing the plan, and how long "skip warm-up" waits for it.
+PLAN_TRIES = 2
+PLAN_WAIT_S = 30.0
+LESSON_FAILED = "Sorry, I couldn't prepare the lesson. Let's keep talking."
+# Drill result -> (correct, severity) of the skill observation it records.
+_DRILL_OBSERVATION: dict[str, tuple[bool, int | None]] = {
+    "correct": (True, None),
+    "partially_correct": (False, 1),
+    "incorrect": (False, 2),
+}
 
 
 @router.websocket("/ws/session")
@@ -112,8 +152,13 @@ class Reply:
     db_turn_id: int | None = None
     heard: int | None = None  # set by barge-in: how many sentences the learner heard
     client_latency_ms: float | None = None
-    # Roleplay: Aria closes the scene in this reply (the app hangs up after it).
+    # Roleplay or lesson: Aria closes the call in this reply (the app hangs up after it).
     closing: bool = False
+
+
+# What a reply says: its parts, or a coroutine that decides them first (a drill answer
+# is graded before Aria replies).
+ReplySource = list[Segment] | Callable[["Reply"], Awaitable[list[Segment]]]
 
 
 class ConversationSession:
@@ -176,6 +221,17 @@ class ConversationSession:
         self._goal_tasks: set[asyncio.Task[None]] = set()
         # Aria's voice speed for this call, relative to TTS_SPEED (a roleplay's level).
         self._speech_speed = 1.0
+        # Lesson: its state and row, the plan being written, the answer to the current
+        # drill not graded yet, and the closing step (spaced review) once practice ends.
+        self._lesson: Lesson | None = None
+        self._lesson_row: LessonSession | None = None
+        self._plan_task: asyncio.Task[None] | None = None
+        self._skip_task: asyncio.Task[None] | None = None
+        self._lesson_end: asyncio.Task[None] | None = None
+        self._drill_parts: list[AnswerPart] = []
+        self._reviews: dict[str, dict[str, Any]] = {}
+        self._test = False
+        self._evaluator = DrillEvaluator(container.drill_llm) if container.drill_llm else None
 
     async def run(self) -> None:
         if self._resume_id is not None and not await self._take_over(self._resume_id):
@@ -314,6 +370,8 @@ class ConversationSession:
         elif isinstance(msg, SessionPause):
             await self._pause(msg)
             return False
+        elif isinstance(msg, LessonSkipWarmup):
+            await self._skip_warmup(msg)
         return True
 
     async def _start(self, msg: SessionStart) -> None:
@@ -338,6 +396,8 @@ class ConversationSession:
             scenario = found.at(level.id)
             self._speech_speed = level.speech_speed
             topic = None
+        if mode == "lesson":
+            topic = None
         if row is not None:
             await asyncio.to_thread(store.reopen_session, self.session_id)
         else:
@@ -352,6 +412,9 @@ class ConversationSession:
                 level.id if scenario else None,
             )
         self._analysis.update_profile = not test
+        self._test = test
+        if mode == "lesson":
+            await self._prepare_lesson(resumed=row is not None)
         if scenario is not None:
             self._scene = Scene(
                 scenario,
@@ -375,6 +438,7 @@ class ConversationSession:
             first_token_timeout=s.tutor_first_token_timeout_s,
             on_summary=self._store_history_summary,
             scene=self._scene,
+            lesson=self._lesson,
         )
         note: str | None = None
         if row is not None:
@@ -392,6 +456,7 @@ class ConversationSession:
                 "mode": mode,
                 "scenario": scenario.id if scenario else None,
                 "level": level.id if scenario else None,
+                "lesson": self._lesson.skills if self._lesson else None,
                 "topic": topic,
                 "profile": profile is not None,
                 "test": test,
@@ -399,6 +464,8 @@ class ConversationSession:
         )
         if self._scene is not None:
             await self._send(self._scene.update())
+        if self._lesson is not None:
+            await self._send(self._lesson.update(datetime.now(UTC)))
         if not msg.reply:
             return
         if scenario is not None and row is None:
@@ -503,9 +570,15 @@ class ConversationSession:
             await asyncio.gather(previous, return_exceptions=True)
         context = self._stt_context()  # saved with the audio even when not used
         use_context = self._c.settings.whisper_context
+        # A drill answer is transcribed word for word: the conversation model tidies the
+        # learner's grammar, which is just what the drill checks.
+        literal = self._c.analysis_stt if self._drill_answers() else None
         start = time.perf_counter()
         try:
-            transcript = await self._c.stt.transcribe(pcm, context if use_context else "")
+            if literal is not None:
+                transcript = await literal.transcribe(pcm, VERBATIM_PROMPT)
+            else:
+                transcript = await self._c.stt.transcribe(pcm, context if use_context else "")
         except Exception:
             log.exception("stt failed")
             await self._error("Sorry, I could not process that audio.")
@@ -521,7 +594,7 @@ class ConversationSession:
                 "ts": datetime.now(UTC).isoformat(timespec="seconds"),
                 "model": (
                     self._c.settings.analysis_stt_model
-                    if transcript.first_pass is not None
+                    if transcript.first_pass is not None or literal is not None
                     else self._c.settings.whisper_model
                 ),
                 "text": transcript.text,
@@ -620,9 +693,19 @@ class ConversationSession:
         self._answer_parts.append(part)
         await self._send({"type": "transcript.user", "turn_id": idx, "text": text})
 
-    def _hand_over_answer(self, after: asyncio.Task[None] | None, tutor_text: str) -> None:
-        """Sends the learner's answer so far to the background analysis."""
+    def _drill_answers(self) -> bool:
+        return self._lesson is not None and self._lesson.answers_are_drills
+
+    def _hand_over_answer(
+        self, after: asyncio.Task[None] | None, tutor_text: str, drill: bool = False
+    ) -> None:
+        """Sends the learner's answer so far to the background analysis. `drill`: it is
+        a drill answer: kept to be graded instead."""
         parts, self._answer_parts = self._answer_parts, []
+        if drill:
+            self._drill_parts.extend(parts)
+            self._answer_tutor_text = None
+            return
         if self._answer_tutor_text is not None:
             tutor_text, self._answer_tutor_text = self._answer_tutor_text, None
         self._analysis.submit(parts, tutor_text, after)
@@ -674,11 +757,13 @@ class ConversationSession:
     async def _finish_call(self) -> None:
         """On hang-up: analyze the last answer, wait a little for pending analyses and
         send the session summary."""
-        if self._tutor is None or not (self._analysis.enabled or self._scene is not None):
+        if self._tutor is None or not (
+            self._analysis.enabled or self._scene is not None or self._lesson is not None
+        ):
             return
         self._cancel_hold()
         await self._cancel_reply()
-        self._hand_over_answer(None, self._last_reply_heard())
+        self._hand_over_answer(None, self._last_reply_heard(), drill=self._drill_answers())
         wait_s = self._c.settings.summary_wait_s
         await asyncio.gather(self._analysis.drain(wait_s), self._wait_for_goals(wait_s))
         store = self._c.store
@@ -693,6 +778,10 @@ class ConversationSession:
         summary = session_summary(errors, observations, fluency, answers)
         if self._scene is not None:
             summary["roleplay"] = await self._roleplay_summary(self._scene)
+        if self._lesson is not None:
+            if self._lesson_end is not None:
+                await asyncio.wait({self._lesson_end}, timeout=wait_s)
+            summary["lesson"] = await self._lesson_summary(self._lesson)
         await self._send({"type": "session.summary", **summary})
 
     async def _roleplay_summary(self, scene: Scene) -> dict[str, Any]:
@@ -719,6 +808,304 @@ class ConversationSession:
                 self._c.store.set_client_latency, reply.db_turn_id, msg.end_to_audio_ms
             )
 
+    # --- lesson ---------------------------------------------------------------
+
+    async def _prepare_lesson(self, resumed: bool) -> None:
+        """Picks what the lesson teaches (or reloads a cut-off lesson) and starts
+        writing its plan in the background, during the warm-up."""
+        store, s = self._c.store, self._c.settings
+        row = await asyncio.to_thread(store.get_lesson, self.session_id) if resumed else None
+        if row is not None:
+            self._lesson = Lesson.from_row(row, s.lesson_warmup_s, s.lesson_drills)
+        else:
+            states, reviews, errors = await asyncio.gather(
+                asyncio.to_thread(store.skill_states, USER_ID),
+                asyncio.to_thread(store.skill_reviews, USER_ID),
+                asyncio.to_thread(store.user_errors, USER_ID),
+            )
+            now = datetime.now(UTC)
+            targets = targets_for(choose_skills(states, reviews, now, s.lesson_skills), errors)
+            scores = {st.skill: st.score for st in states}
+            for target in targets:  # for "before and after" in the summary
+                target.score_before = scores.get(target.skill)
+            self._lesson = Lesson(targets, s.lesson_warmup_s, s.lesson_drills, started_at=now)
+            row = LessonSession(session_id=self.session_id, target_skills="")
+            row = await asyncio.to_thread(store.create_lesson, self._lesson.to_row(row))
+        self._lesson_row = row
+        if self._lesson.plan is None:
+            self._plan_task = asyncio.create_task(self._make_plan(self._lesson))
+
+    async def _make_plan(self, lesson: Lesson) -> None:
+        turn_id_var.set(None)  # a background call, not part of a turn
+        if self._c.lesson_llm is None:
+            return
+        planner = LessonPlanner(self._c.lesson_llm, self._c.persona.name)
+        level = levels()[FREE_TALK_LEVEL]
+        for attempt in range(1, PLAN_TRIES + 1):
+            try:
+                plan = await planner.plan(
+                    lesson.targets,
+                    level,
+                    self._c.settings.lesson_drills,
+                    CallContext(session_id=self.session_id),
+                )
+            except Exception as exc:  # LLMError, BudgetExceeded, an unusable plan...
+                log.warning("lesson plan failed", extra={"attempt": attempt, "error": str(exc)})
+                continue
+            lesson.plan = plan
+            log.info("lesson plan ready", extra={"drills": len(plan.drills)})
+            await self._save_lesson()
+            with contextlib.suppress(Exception):
+                await self._send(lesson.update(datetime.now(UTC)))
+            return
+        await self._error(LESSON_FAILED, code="lesson_failed")
+
+    async def _save_lesson(self) -> None:
+        if self._lesson is None or self._lesson_row is None:
+            return
+        row = self._lesson.to_row(self._lesson_row)
+        try:
+            await asyncio.to_thread(self._c.store.save_lesson, row)
+        except Exception:
+            log.exception("could not store the lesson state")
+
+    def _schedule_lesson_save(self) -> None:
+        task = asyncio.create_task(self._save_lesson())
+        self._goal_tasks.add(task)  # kept alive and awaited like the goal checks
+        task.add_done_callback(self._goal_tasks.discard)
+
+    async def _skip_warmup(self, msg: LessonSkipWarmup) -> None:
+        """ "Skip warm-up": stop Aria (like barge-in) and go to the explanation, once
+        the plan is ready."""
+        lesson = self._lesson
+        if lesson is None or lesson.phase != "warmup" or lesson.skip:
+            return
+        lesson.skip = True
+        log.info("warm-up skipped", extra={"plan_ready": lesson.plan is not None})
+        reply = self._replies.get(msg.turn_id) if msg.turn_id is not None else None
+        if reply is None and self._generating:
+            reply = self._current_reply
+        if reply is not None:
+            reply.heard = 0 if msg.played_idx is None else msg.played_idx + 1
+        self._speech_seq += 1  # a pending transcription must not answer on top of this
+        self._cancel_hold()
+        await self._cancel_reply()
+        if reply is not None:
+            await self._apply_barge_in(reply)
+        await self._send(lesson.update(datetime.now(UTC)))
+        self._skip_task = asyncio.create_task(self._explain_when_ready(lesson))
+
+    async def _explain_when_ready(self, lesson: Lesson) -> None:
+        if lesson.plan is None and self._plan_task is not None:
+            await asyncio.wait({self._plan_task}, timeout=PLAN_WAIT_S)
+        if self._closed or lesson.phase != "warmup" or lesson.plan is None:
+            return  # no plan (LESSON_FAILED was sent): the chat goes on
+        await self._cancel_reply()
+        self._start_reply(TurnTiming())
+
+    async def _after_explanation(self) -> None:
+        """At the end of the reply with the explanation (heard or talked over), the
+        practice starts: what the learner says next answers the first drill."""
+        lesson = self._lesson
+        if lesson is None or not lesson.explanation_done(datetime.now(UTC)):
+            return
+        await self._save_lesson()
+        with contextlib.suppress(Exception):
+            await self._send(lesson.update(datetime.now(UTC)))
+
+    async def _grade_answer(self, reply: Reply) -> list[Segment]:
+        """Grades the answer to the current drill, records it and returns Aria's reply
+        (feedback, then another try, the next drill or the wrap-up)."""
+        lesson = self._lesson
+        assert lesson is not None
+        drill = lesson.current_drill
+        if drill is None:
+            return [Ask()]
+        parts = list(self._drill_parts)
+        answer = " ".join(p.text for p in parts).strip()
+        graded: DrillEval | None = None
+        if self._evaluator is not None:
+            ctx = CallContext(session_id=self.session_id, turn_idx=reply.idx)
+            level = levels()[FREE_TALK_LEVEL]
+            try:
+                graded = await self._evaluator.evaluate(drill, answer, lesson.attempt, level, ctx)
+            except Exception as exc:  # LLMError, BudgetExceeded...
+                log.warning("drill evaluation failed", extra={"error": str(exc)})
+        # Graded (or given up on): a later answer is a new one. A reply cancelled while
+        # grading keeps the parts: the learner was still answering.
+        self._drill_parts = []
+        tried = len(lesson.attempts)
+        now = datetime.now(UTC)
+        segments = lesson.advance(graded, answer, now)
+        log.info(
+            "drill graded",
+            extra={
+                "drill": lesson.drill_idx,
+                "result": graded.result if graded else None,
+                "phase": lesson.phase,
+            },
+        )
+        if graded is not None and len(lesson.attempts) > tried:
+            await self._record_attempt(lesson.attempts[-1], drill, graded, parts)
+        reply.closing = lesson.closing
+        await self._save_lesson()
+        with contextlib.suppress(Exception):
+            await self._send(lesson.update(now))
+        if lesson.phase == "wrap_up" and self._lesson_end is None:
+            self._lesson_end = asyncio.create_task(self._complete_lesson(lesson))
+        return segments
+
+    async def _record_attempt(
+        self, attempt: Attempt, drill: PlanDrill, graded: DrillEval, parts: list[AnswerPart]
+    ) -> None:
+        """Stores the attempt; a first try also counts for the skill's score."""
+        assert self._lesson_row is not None and self._lesson_row.id is not None
+        turn_id = parts[-1].turn_db_id if parts else None
+        row = DrillAttempt(
+            lesson_id=self._lesson_row.id,
+            session_id=self.session_id,
+            turn_id=turn_id,
+            skill=drill.skill,
+            drill_n=attempt.n,
+            drill_type=drill.type,
+            prompt=drill.instruction,
+            expected=drill.expected,
+            answer=attempt.answer,
+            result=attempt.result,
+            uses_skill=graded.uses_skill,
+            feedback=graded.feedback_en,
+            feedback_es=graded.feedback_es,
+            attempt_n=attempt.attempt,
+        )
+        store = self._c.store
+        try:
+            await asyncio.to_thread(store.add_drill_attempt, row)
+            if attempt.attempt == 1 and turn_id is not None:
+                correct, severity = _DRILL_OBSERVATION[attempt.result]
+                targets = self._lesson.targets if self._lesson else []
+                area = next((t.area for t in targets if t.skill == drill.skill), "")
+                obs = SkillObservation(
+                    user_id=USER_ID,
+                    session_id=self.session_id,
+                    turn_id=turn_id,
+                    skill=drill.skill,
+                    area=area or "grammar",
+                    correct=correct,
+                    severity=severity,
+                    score_after=0,
+                )
+                await asyncio.to_thread(
+                    store.observe_skill, obs, self._c.settings.skill_alpha, not self._test
+                )
+        except Exception:
+            log.exception("could not store the drill attempt")
+
+    async def _complete_lesson(self, lesson: Lesson) -> None:
+        """The practice is over: each skill moves up a box or back to box 1 (spaced
+        review). Waits for the warm-up's analyses: an error there fails the lesson."""
+        turn_id_var.set(None)
+        s, store = self._c.settings, self._c.store
+        await self._analysis.drain(s.summary_wait_s)
+        errors, reviews = await asyncio.gather(
+            asyncio.to_thread(store.session_errors, self.session_id),
+            asyncio.to_thread(store.skill_reviews, USER_ID),
+        )
+        box_of = {r.skill: r.box for r in reviews}
+        assert lesson.plan is not None
+        now = datetime.now(UTC)
+        all_passed = True
+        for target in lesson.targets:
+            firsts = [
+                result
+                for drill, result in zip(lesson.plan.drills, lesson.first_results, strict=False)
+                if drill.skill == target.skill
+            ]
+            warmup_errors = sum(1 for e in errors if e.skill == target.skill)
+            passed = lesson_passed(firsts, warmup_errors, s.lesson_pass_ratio)
+            box, due = next_review(box_of.get(target.skill), passed, now, s.lesson_review_days)
+            all_passed = all_passed and passed
+            self._reviews[target.skill] = {
+                "box": box,
+                "next_due": due.isoformat(),
+                "passed": passed,
+                "warmup_errors": warmup_errors,
+            }
+            if not self._test:  # tests never change the learner's calendar
+                await asyncio.to_thread(
+                    store.set_skill_review,
+                    USER_ID,
+                    target.skill,
+                    box,
+                    due,
+                    "passed" if passed else "failed",
+                )
+        if self._lesson_row is not None:
+            self._lesson_row.passed = all_passed
+            await self._save_lesson()
+        log.info("lesson complete", extra={"passed": all_passed, "reviews": self._reviews})
+
+    async def _lesson_summary(self, lesson: Lesson) -> dict[str, Any]:
+        """The lesson part of the summary: each skill's score before and after and its
+        next review, and each drill's result."""
+        store = self._c.store
+        observations, reviews = await asyncio.gather(
+            asyncio.to_thread(store.session_observations, self.session_id),
+            asyncio.to_thread(store.skill_reviews, USER_ID),
+        )
+        review_of = {r.skill: r for r in reviews}
+        cards = {c.skill: c for c in lesson.plan.skills} if lesson.plan else {}
+        drills = lesson.plan.drills if lesson.plan else []
+        skills = []
+        for t in lesson.targets:
+            seen = [o.score_after for o in observations if o.skill == t.skill]
+            review = self._reviews.get(t.skill)
+            if review is None and (stored := review_of.get(t.skill)) is not None:
+                review = {
+                    "box": stored.box,
+                    "next_due": _utc(stored.next_due).isoformat(),
+                    "passed": None,
+                }
+            skills.append(
+                {
+                    "skill": t.skill,
+                    "area": t.area,
+                    "reason": t.reason,
+                    "title_es": cards[t.skill].title_es if t.skill in cards else None,
+                    "score_before": t.score_before,
+                    "score_after": seen[-1] if seen else t.score_before,
+                    "box": review["box"] if review else None,
+                    "next_due": review["next_due"] if review else None,
+                    "passed": review["passed"] if review else None,
+                }
+            )
+        final: dict[int, Attempt] = {}
+        tries: dict[int, int] = {}
+        for a in lesson.attempts:
+            final[a.n] = a
+            tries[a.n] = tries.get(a.n, 0) + 1
+        return {
+            "complete": lesson.phase == "wrap_up",
+            "starter": lesson.starter,
+            "right": lesson.right,
+            "done": len(lesson.first_results),
+            "drills": len(drills) or lesson.drills,
+            "skills": skills,
+            "results": [
+                {
+                    "n": n,
+                    "skill": drills[n - 1].skill if n <= len(drills) else final[n].skill,
+                    "shown": drills[n - 1].shown if n <= len(drills) else "",
+                    "result": final[n].result,
+                    "first_result": lesson.first_results[n - 1]
+                    if n <= len(lesson.first_results)
+                    else final[n].result,
+                    "tries": tries[n],
+                    "answer": final[n].answer,
+                }
+                for n in sorted(final)
+            ],
+        }
+
     # --- tutor reply --------------------------------------------------------
 
     def _start_reply(
@@ -726,24 +1113,61 @@ class ConversationSession:
     ) -> None:
         """`note`: an app note for this reply only. `scripted`: say this text instead
         of asking the model (a roleplay's opening line)."""
+        lesson = self._lesson
+        # Whether the answer being replied to is a drill answer: decided before the
+        # lesson moves on in this reply.
+        drill = self._drill_answers()
         if note is None and self._scene is not None:
             note = self._scene.take_note()  # the twist or the wrap-up, when it is due
+        source: ReplySource
+        if scripted is not None:
+            source = [Say(scripted)]
+        elif note is None and drill:
+            source = self._grade_answer
+        elif (
+            note is None
+            and lesson is not None
+            and lesson.warmup_over(datetime.now(UTC))
+            # After a learner turn (or "skip"): never instead of the greeting.
+            and (lesson.skip or bool(self._answer_parts))
+        ):
+            source = lesson.start_explanation(datetime.now(UTC))
+            self._schedule_lesson_save()
+        else:
+            source = [Ask(note)]
         self._generating = True
         self._learner_since_reply.clear()
         idx = self._take_turn_idx()
         heard_before = self._last_reply_heard()
-        reply = Reply(idx, closing=self._scene is not None and self._scene.closing)
-        self._reply_task = asyncio.create_task(self._reply(reply, timing, note, scripted))
+        closing = (self._scene is not None and self._scene.closing) or (
+            lesson is not None and lesson.closing
+        )
+        reply = Reply(idx, closing=closing)
+        self._reply_task = asyncio.create_task(self._reply(reply, timing, source))
         # Analyzed once this reply is synthesized, with what Aria had said as context.
-        self._hand_over_answer(self._reply_task, heard_before)
+        self._hand_over_answer(self._reply_task, heard_before, drill=drill)
 
-    async def _reply(
-        self,
-        reply: Reply,
-        timing: TurnTiming,
-        note: str | None = None,
-        scripted: str | None = None,
-    ) -> None:
+    async def _sentences(
+        self, segments: list[Segment], ctx: CallContext
+    ) -> AsyncGenerator[Sentence]:
+        """The reply's sentences, part after part, numbered as one reply."""
+        assert self._tutor is not None
+        offset = 0
+        for i, segment in enumerate(segments):
+            merge = i > 0  # the history keeps the whole reply as one entry
+            source = (
+                self._tutor.say(segment.text, merge)
+                if isinstance(segment, Say)
+                else self._tutor.respond(None, ctx, segment.note, merge)
+            )
+            count = 0
+            async with contextlib.aclosing(source) as part:
+                async for sentence in part:
+                    count = sentence.idx + 1
+                    yield Sentence(offset + sentence.idx, sentence.text, sentence.emotion)
+            offset += count
+
+    async def _reply(self, reply: Reply, timing: TurnTiming, source: ReplySource) -> None:
         assert self._tutor is not None
         idx = reply.idx
         self._replies[idx] = reply
@@ -758,25 +1182,25 @@ class ConversationSession:
             else None
         )
         try:
-            sentences = (
-                self._tutor.say(scripted)
-                if scripted is not None
-                else self._tutor.respond(None, ctx, note)
-            )
-            async for sentence in sentences:
-                if timing.llm_first_sentence_ms is None:
-                    timing.llm_first_sentence_ms = _ms_since(llm_start)
-                reply.sentences.append(sentence)
-                await self._send(
-                    {
-                        "type": "tutor.sentence",
-                        "turn_id": idx,
-                        "idx": sentence.idx,
-                        "text": sentence.text,
-                        "emotion": sentence.emotion.value,
-                    }
-                )
-                speech_queue.put_nowait(sentence)
+            segments = source if isinstance(source, list) else await source(reply)
+            if self._lesson is not None and self._lesson.phase == "explanation":
+                # The rule card shows up as Aria starts explaining.
+                await self._send(self._lesson.update(datetime.now(UTC)))
+            async with contextlib.aclosing(self._sentences(segments, ctx)) as sentences:
+                async for sentence in sentences:
+                    if timing.llm_first_sentence_ms is None:
+                        timing.llm_first_sentence_ms = _ms_since(llm_start)
+                    reply.sentences.append(sentence)
+                    await self._send(
+                        {
+                            "type": "tutor.sentence",
+                            "turn_id": idx,
+                            "idx": sentence.idx,
+                            "text": sentence.text,
+                            "emotion": sentence.emotion.value,
+                        }
+                    )
+                    speech_queue.put_nowait(sentence)
             if not reply.sentences:
                 await self._error("The tutor gave an empty answer. Please try again.")
             if speaker is not None:
@@ -796,6 +1220,7 @@ class ConversationSession:
             self._generating = False
             if reply.sentences:
                 await asyncio.to_thread(self._save_assistant_turn, reply, ctx, timing)
+            await self._after_explanation()
             with contextlib.suppress(Exception):
                 end: dict[str, Any] = {"type": "tutor.turn_end", "turn_id": idx}
                 if reply.closing:
@@ -901,7 +1326,13 @@ class ConversationSession:
             await asyncio.gather(self._stt_task, return_exceptions=True)
         await self._cancel_reply()
         # Hung up without session.end: the last answer is still analyzed and stored.
-        self._hand_over_answer(None, self._last_reply_heard())
+        self._hand_over_answer(None, self._last_reply_heard(), drill=self._drill_answers())
+        for task in (self._plan_task, self._skip_task):
+            if task is not None and not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        if self._lesson is not None and self._lesson_row is not None:
+            await self._save_lesson()
         if self._tutor is not None:
             await self._tutor.close()
             await asyncio.to_thread(self._c.store.end_session, self.session_id, self.rtt_ms())

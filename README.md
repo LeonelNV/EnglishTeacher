@@ -13,6 +13,7 @@ A voice English tutor with a 2D avatar. You talk to Aria in English as if on a p
 - **An avatar that reacts.** Aria listens, nods during your pauses, thinks, and talks with the emotion the tutor wrote for each sentence (`[happy]`, `[curious]`, `[surprised]`…).
 - **Corrections without interrupting.** Each answer is transcribed again with a more literal Whisper model and analyzed in the background. The correction shows up under your message with a short explanation in Spanish. When you hang up, you get a summary of the call.
 - **Roleplay.** Eight real-life scenes (a restaurant, airport check-in, a pharmacy, an IT job interview…), each with goals to reach, at the level you pick (A2 to C1): higher levels bring more and harder goals, and Aria talks and pushes back accordingly. Aria plays her role without stepping out of it, brings in a complication halfway through and closes the scene once every goal is met. A goal checklist fills in as you talk; if you get stuck, a hint shows a useful phrase with its Spanish translation.
+- **Lessons from your own mistakes.** Aria picks the skill you most need: one due for review, or your weakest. After a 3-minute warm-up chat she explains it with errors you really made in earlier calls (and a rule card in Spanish), then gives you 4 spoken exercises: change a sentence, answer a question, fix a mistake. Each answer is graded on the spot, with a second try when it's wrong. A skill you pass comes back after 1, 3, 7, 14 and 30 days; a mistake with it in any call brings it back tomorrow.
 - **A learning profile.** A score per skill (verb tenses, prepositions, word order…) moves up or down with every answer. Aria gets your weakest skills at the start of each call and works them into the conversation.
 - **Measured, not guessed.** Latency for every stage of every turn, LLM cost per call with a hard spending cap, and evaluation sets for the analyzer and the roleplay scenes.
 - **Swappable LLM providers.** Gemini or any OpenAI-compatible API, Ollama (local), Amazon Bedrock, or Claude. The tutor and the analyzer are configured separately.
@@ -87,7 +88,7 @@ Tuning the analyzer prompt raised recall from 68% to 77% (vocabulary from 40% to
 
 The 32 runs cost $0.17.
 
-**Cost.** A one-minute demo call (4 answers) costs about $0.004 with Gemini: the tutor, the analyzer and the history summary. Paid calls stop at a spending cap (`LLM_BUDGET_USD`, $5 by default).
+**Cost.** A one-minute demo call (4 answers) costs about $0.004 with Gemini: the tutor, the analyzer and the history summary. A whole lesson (plan, 4 graded exercises, the warm-up chat) costs about $0.005. Paid calls stop at a spending cap (`LLM_BUDGET_USD`, $5 by default).
 
 ## Running it
 
@@ -217,8 +218,9 @@ apps/
     app/providers/   LLM, STT (faster-whisper) and TTS (Kokoro)
     app/services/    tutor, sentence parser, LLM client, pricing, analyzer, fluency, profile
     app/ws/          WebSocket session (voice pipeline, barge-in), analysis and protocol
-    app/prompts/     prompts in Markdown (tutor and one per mode, history summary, analyzer, goals)
+    app/prompts/     prompts in Markdown (tutor and one per mode, history summary, analyzer, goals, lesson plan, exercise grading)
     app/scenarios/   roleplay scenes in YAML (roles, goals, useful phrases, twists)
+    app/lesson_skills.yaml   starter lessons: typical errors of Spanish speakers, for a learner with no data yet
     scripts/         tutor and voice benchmarks, STT, analyzer and roleplay evaluation, profile cleanup
     eval/            analyzer evaluation set, providers to compare, roleplay scripts and judge
   web/   React 19 · Vite · TypeScript strict · Tailwind 4 · ESLint · Prettier · Vitest
@@ -267,7 +269,8 @@ The [v2 plan](PLAN_V2.md) (in Spanish) adds call modes and the phone app:
 - [x] **3a. Call modes and roleplay:** mode selector, prompts per mode, 8 scenes with goals, hints and a roleplay summary.
 - [x] **3b. Roleplay evaluation:** scripted runs of the 8 scenes, goal-tracking accuracy, a judge for staying in character, metrics by mode.
 - [x] **3c. Roleplay levels:** A2, B1, B2 and C1 for every scene (3 to 6 goals), Aria's language, pace and hints by level.
-- [ ] **4. Lessons:** built from your own mistakes, spoken drills, spaced review.
+- [x] **4a. Lessons:** a skill picked from your profile, warm-up, explanation with your own mistakes, 4 spoken exercises graded on the spot, spaced review.
+- [ ] **4b. Lesson evaluation:** a labeled set of exercise answers and the grader's accuracy.
 - [ ] **5. Polish and release.**
 
 ## License

@@ -2,6 +2,7 @@ import type { Emotion } from '../avatar/emotions'
 import type {
   AnalyzedError,
   AudioCapabilities,
+  LessonUpdate,
   ServerMessage,
   SessionSummary,
 } from '../ws/protocol'
@@ -77,6 +78,8 @@ export interface CallState {
   closingTurn: number | null
   /** Roleplay: seconds of silence after that goodbye before the call ends (0: never). */
   endAfterS: number
+  /** Lesson: its phase, rule card, drill and results (null: not a lesson). */
+  lesson: LessonUpdate | null
 }
 
 export type CallAction =
@@ -88,6 +91,8 @@ export type CallAction =
   | { type: 'call.resume_failed'; message: string }
   | { type: 'summary.dismissed' }
   | { type: 'user.sent' }
+  /** Lesson: "skip warm-up" was sent; Aria starts explaining next. */
+  | { type: 'lesson.skipping' }
   | { type: 'vad.speech_start' }
   | { type: 'vad.speech_end' }
   | { type: 'vad.pause' }
@@ -118,6 +123,7 @@ export const initialCallState: CallState = {
   goals: null,
   closingTurn: null,
   endAfterS: 0,
+  lesson: null,
 }
 
 export function callPhase(state: CallState): CallPhase {
@@ -196,6 +202,8 @@ export function callReducer(state: CallState, action: CallAction): CallState {
       return { ...state, summary: null }
     case 'user.sent':
       return { ...state, waitingForTutor: true, pendingSends: state.pendingSends + 1, error: null }
+    case 'lesson.skipping':
+      return { ...state, waitingForTutor: true, error: null }
     case 'vad.speech_start':
       return { ...state, userSpeaking: true }
     case 'vad.pause':
@@ -327,6 +335,8 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
     }
     case 'goals.update':
       return { ...state, goals: { met: msg.met, complete: msg.complete } }
+    case 'lesson.update':
+      return { ...state, lesson: msg }
     case 'ping':
       return state // answered by VoiceCall
     case 'error':

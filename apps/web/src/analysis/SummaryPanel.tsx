@@ -1,6 +1,8 @@
 import { Avatar } from '../avatar/Avatar'
+import { formatDue, RESULT_LABEL } from '../call/lesson'
 import { CheckIcon, PhoneIcon, Sparkle } from '../design/icons'
-import type { Area, RoleplaySummary, SessionSummary } from '../ws/protocol'
+import { formatScore } from '../views/format'
+import type { Area, LessonSummary, RoleplaySummary, SessionSummary } from '../ws/protocol'
 import { AREA_LABEL, skillLabel } from './skills'
 
 const AREAS: Area[] = ['grammar', 'vocabulary', 'fluency']
@@ -22,7 +24,14 @@ export function SummarizingPanel() {
 
 /** End-of-call summary: stats, what to work on (with an example), strengths. */
 export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => void }) {
-  const { stats, focus_areas: focus, strengths, errors_by_area: byArea, roleplay } = props.summary
+  const {
+    stats,
+    focus_areas: focus,
+    strengths,
+    errors_by_area: byArea,
+    roleplay,
+    lesson,
+  } = props.summary
   const empty = stats.answers === 0
 
   return (
@@ -43,6 +52,7 @@ export function SummaryPanel(props: { summary: SessionSummary; onNewCall: () => 
       </div>
 
       {roleplay && <SceneSummary scene={roleplay} />}
+      {lesson && <LessonSummarySection lesson={lesson} />}
 
       {!empty && (
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="summary-stats">
@@ -161,6 +171,75 @@ function SceneSummary({ scene }: { scene: RoleplaySummary }) {
             ))}
           </ul>
         </>
+      )}
+    </div>
+  )
+}
+
+/** Lesson: drills right, each skill's score before and after, and its next review. */
+function LessonSummarySection({ lesson }: { lesson: LessonSummary }) {
+  const total = lesson.complete ? lesson.done : lesson.drills
+  return (
+    <div data-testid="lesson-summary">
+      <h3 className="heading mb-1 text-lg">
+        {lesson.complete ? 'Lesson complete' : 'Lesson not finished'}{' '}
+        <span className="text-sm font-normal text-muted">
+          · {lesson.right}/{total} right on the first try
+        </span>
+      </h3>
+      <ul className="mb-3 space-y-2">
+        {lesson.skills.map((s) => (
+          <li key={s.skill} className="rounded-2xl bg-surface-soft px-3 py-2">
+            <p className="font-semibold">
+              {skillLabel(s.skill)}
+              {s.title_es && (
+                <span className="font-normal text-muted" lang="es">
+                  {' '}
+                  · {s.title_es}
+                </span>
+              )}
+            </p>
+            {s.score_after !== null && (
+              <p className="text-sm" data-testid="lesson-score-change">
+                Score {s.score_before === null ? 'new' : formatScore(s.score_before)} →{' '}
+                <span className="font-semibold">{formatScore(s.score_after)}</span>
+              </p>
+            )}
+            {s.next_due && (
+              <p className="text-sm text-muted" data-testid="lesson-next-review">
+                {s.passed === true && `Moved up to box ${String(s.box)}. `}
+                {s.passed === false && 'Back to box 1. '}
+                Next review {formatDue(s.next_due)}.
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {lesson.results.length > 0 && (
+        <ol className="space-y-1.5">
+          {lesson.results.map((r) => {
+            const right = r.first_result === 'correct'
+            return (
+              <li key={r.n} className="flex items-start gap-2 text-sm" data-result={r.result}>
+                <span
+                  className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-xs font-bold ${
+                    right ? 'bg-fixed text-on-primary' : 'border border-line bg-surface text-muted'
+                  }`}
+                >
+                  {right ? <CheckIcon className="h-3.5 w-3.5" /> : r.n}
+                </span>
+                <span>
+                  {r.shown}
+                  <span className="block text-muted">
+                    {RESULT_LABEL[r.result]}
+                    {r.tries > 1 && ' on the second try'}
+                    {r.answer && ` · “${r.answer}”`}
+                  </span>
+                </span>
+              </li>
+            )
+          })}
+        </ol>
       )}
     </div>
   )
