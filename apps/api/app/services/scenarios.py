@@ -57,8 +57,6 @@ class LevelSettings(BaseModel):
     aria: str
     # Aria's voice speed, relative to TTS_SPEED.
     speech_speed: Annotated[float, Field(gt=0.5, le=1.5)] = 1.0
-    # Silence between Aria's sentences.
-    pause_ms: Annotated[int, Field(ge=0, le=2000)] = 350
     # A hint shows by itself after this many seconds of silence (0 = only on request).
     hint_after_s: Annotated[float, Field(ge=0)] = 8.0
 

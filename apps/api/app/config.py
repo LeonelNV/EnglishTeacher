@@ -70,13 +70,6 @@ class Settings(BaseSettings):
     tts_voice: str = "af_heart"
     tts_speed: float = 1.0
     tts_device: Literal["cuda", "cpu"] = "cuda"
-    # Silence before each sentence of Aria's reply but the first, so a learner can
-    # follow (a roleplay uses its level's pause_ms; a lesson, LESSON_PAUSE_MS).
-    tts_pause_ms: int = 350
-    # Quoted text ("you said "I go yesterday"") is said apart: slower, relative to the
-    # voice's speed, with this silence around it, so it doesn't sound like Aria's own.
-    tts_quote_speed: float = 0.85
-    tts_quote_pause_ms: int = 250
     # Give Whisper what was said just before (Aria's last words, the learner's earlier
     # fragments of the same answer) to help with names and topic words. Off until
     # scripts/stt_eval.py shows it helps: a prompt can also make Whisper invent words.
@@ -121,8 +114,6 @@ class Settings(BaseSettings):
     # of drills right on the first try that moves a skill up a box.
     lesson_review_days: list[int] = [1, 3, 7, 14, 30]
     lesson_pass_ratio: float = 0.8
-    # Pause between Aria's sentences in a lesson: longer, for explanations and exercises.
-    lesson_pause_ms: int = 700
 
     # Infra
     database_url: str = "sqlite:///./data/tutor.db"

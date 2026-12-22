@@ -381,8 +381,8 @@ def fit_plan(plan: LessonPlan, skills: Sequence[str], drills: int) -> LessonPlan
 
 
 def _task_line(drill: PlanDrill) -> str:
-    """What Aria says for a drill: the task, then the sentence in quotes (said apart and
-    slower, see app/services/speech.py) or her question."""
+    """What Aria says for a drill: the task, then the sentence in quotes (the app lights
+    it up while she says it) or her question."""
     tag = f"[{Emotion.EXPLAINING.value}]"
     if drill.quotes_sentence:
         return f'{tag} {drill.instruction} {tag} "{drill.shown}"'

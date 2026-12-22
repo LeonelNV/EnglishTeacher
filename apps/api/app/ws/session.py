@@ -28,7 +28,7 @@ import statistics
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -71,7 +71,6 @@ from app.services.scenarios import (
     unused_phrases,
 )
 from app.services.sentence_parser import Sentence
-from app.services.speech import Voice, synthesize_sentence
 from app.services.turn_taking import looks_unfinished
 from app.services.tutor import CALL_RESUMED, Tutor
 from app.ws.analysis import VERBATIM_PROMPT, AnswerAnalysis, AnswerPart
@@ -224,12 +223,8 @@ class ConversationSession:
         self._scene: Scene | None = None
         self._goal_tracker: GoalTracker | None = None
         self._goal_tasks: set[asyncio.Task[None]] = set()
-        # How Aria sounds in this call: speed (a roleplay's level), pauses and quotes.
-        self._voice = Voice(
-            pause_ms=s.tts_pause_ms,
-            quote_speed=s.tts_quote_speed,
-            quote_pause_ms=s.tts_quote_pause_ms,
-        )
+        # Aria's voice speed for this call, relative to TTS_SPEED (a roleplay's level).
+        self._speech_speed = 1.0
         # Lesson: its state and row, the plan being written, the answer to the current
         # drill not graded yet, and the closing step (spaced review) once practice ends.
         self._lesson: Lesson | None = None
@@ -405,11 +400,10 @@ class ConversationSession:
                 await self._error("Unknown roleplay scenario.", code="unknown_scenario")
                 return
             scenario = found.at(level.id)
-            self._voice = replace(self._voice, speed=level.speech_speed, pause_ms=level.pause_ms)
+            self._speech_speed = level.speech_speed
             topic = None
         if mode == "lesson":
             topic = None
-            self._voice = replace(self._voice, pause_ms=self._c.settings.lesson_pause_ms)
         if row is not None:
             await asyncio.to_thread(store.reopen_session, self.session_id)
         else:
@@ -1273,9 +1267,7 @@ class ConversationSession:
         while (sentence := await queue.get()) is not None:
             start = time.perf_counter()
             try:
-                pcm = await synthesize_sentence(
-                    self._c.tts, sentence.text, self._voice, first=sentence.idx == 0
-                )
+                pcm = await self._c.tts.synthesize(sentence.text, self._speech_speed)
             except Exception:
                 log.exception("tts failed", extra={"idx": sentence.idx})
                 continue  # the text is already on screen; skip its audio

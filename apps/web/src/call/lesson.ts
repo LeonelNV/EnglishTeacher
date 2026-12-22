@@ -94,8 +94,7 @@ function startOfDay(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
 }
 
-// "double", “curly” or 'single' quotes; apostrophes (don't) are not quotes. The same
-// rule as the server's, which says quoted text apart (apps/api/app/services/speech.py).
+// "double", “curly” or 'single' quotes; apostrophes (don't) are not quotes.
 const QUOTE = /"([^"]+)"|“([^”]+)”|(?<![\w'])'([^']+)'(?![\w'])/g
 
 /** The text Aria quotes in a sentence. */

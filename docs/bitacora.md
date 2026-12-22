@@ -646,7 +646,7 @@ El aprendiz hizo dos lecciones y dijo que se sentía raro: a veces no sabía qu�
 
 - *Plan.* La explicación cita cada ejemplo que se queda, entre comillas. Cada ejercicio practica algo explicado, y se descartan los ejemplos cuyo original ya es correcto. `transform` dice qué cambiar, sin las palabras nuevas, y solo se usa si el cambio tiene una respuesta natural. `use` solo se usa con preguntas que necesitan la estructura. `fix` dice qué tipo de error hay, no cuál. La instrucción ya no trae la oración: Aria la dice después, como cita. Hay una tarea en español para la pantalla (`task_es`).
 - *Evaluador.* En un `use`, una respuesta correcta y natural cuenta como bien aunque no necesite la estructura.
-- *Voz* ([speech.py](../apps/api/app/services/speech.py)). Una pausa antes de cada oración menos la primera: 700 ms en lecciones, 350 ms en la plática y según el nivel en el roleplay. El texto entre comillas se dice aparte, a 0.85 de la velocidad, con 250 ms de silencio alrededor. Con la versión anterior, Whisper transcribía la cita "it depends of the weather" como "it depends on the weather": el error citado no se alcanzaba a oír. Ahora se oye.
+- *Voz.* Se probaron pausas entre oraciones (700 ms en lecciones) y las citas dichas aparte, más lentas y con silencio alrededor. Con la voz de siempre, Whisper transcribía la cita "it depends of the weather" como "it depends on the weather": el error citado casi no se oía, y con la cita aparte sí. Aun así, al aprendiz no le gustó cómo sonaba con las pausas, así que se dejó la voz como estaba. El código quedó en la historia de git (commit `bcfaccd`) para revisar opciones de voz al final del proyecto.
 - *Pantalla.* La tarjeta del ejercicio muestra la tarea en español y un botón *Repeat*, que funciona solo con la llamada en silencio. El ejemplo o la oración que Aria está citando se ilumina.
 - *Un error que encontró la prueba E2E.* El servidor sintetiza la explicación en 2 o 3 s y enseguida avisaba que empezaba la práctica. En el celular, la tarjeta de la regla se cambiaba por la del ejercicio unos 20 s antes de que Aria terminara de explicar. Ahora ese aviso trae la oración desde la que vale (`starts_at`), y la app lo aplica cuando Aria llega ahí.
 
@@ -656,13 +656,13 @@ En 6 planes con el modelo real, las explicaciones citaron todos los ejemplos y l
 
 | Voz | Primer audio por oración | Costo aprox. por lección | Notas |
 |---|---|---|---|
-| Kokoro (local, GPU) | ~0.1 s | $0 | Plana; con pausas y citas aparte ya se distinguen |
+| Kokoro (local, GPU) | ~0.1 s | $0 | Plana: una cita suena igual que lo demás |
 | Gemini 3.8 Flash TTS (streaming) | 1.2–1.6 s | ~$0.04 | La más natural; la cita sí suena distinta |
 | Gemini 3.8 Flash-Lite TTS (streaming) | 1.0–1.9 s | ~$0.025 | Se saltó un fragmento ("First one.") |
 
 - La instrucción de estilo no puede ir en el texto: las dos versiones la leían en voz alta. Va en `speech_metadata.style`, que solo está documentado en la API de *Interactions*. Sin streaming, cada oración tardaba de 2.2 a 5.6 s.
 - El costo supone unos 3 minutos de voz de Aria por lección, a unos 24 tokens de audio por segundo. Los precios son de fuentes de terceros sin verificar: $6 por millón de tokens de audio para Flash-Lite y $9 para Flash, y suben al doble el 1 de enero de 2027. La lección entera cuesta hoy $0.005.
 - Las pruebas de voz costaron unos $0.09 fuera del registro de gasto de la app.
-- **Decisión:** se queda Kokoro. Gemini sumaría cerca de 1 s a cada respuesta y multiplicaría por 5 a 10 el costo de una lección. Usarla solo en las líneas preparadas de la lección pondría dos voces distintas en la misma llamada.
+- **Decisión:** se queda Kokoro, como estaba, y las opciones de voz se revisan al final del proyecto. Gemini sumaría cerca de 1 s a cada respuesta y multiplicaría por 5 a 10 el costo de una lección. Usarla solo en las líneas preparadas de la lección pondría dos voces distintas en la misma llamada.
 
 **Pendiente:** algunas correcciones viejas del analizador son discutibles (cambian una expresión correcta por otra que también lo es). El plan debería descartarlas y no siempre lo hace. La fase 4b mide al evaluador de ejercicios con un set etiquetado.
