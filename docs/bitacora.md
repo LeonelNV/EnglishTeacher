@@ -552,3 +552,48 @@ En la final, los seis criterios del juez pasaron en las 24 corridas, y cada obje
 - `/profile`: la tabla de fluidez muestra el modo de cada llamada.
 - Nada se sale de lo ancho, todo control mide al menos 44×44 px y no hay errores en la página.
 - La prueba encontró un corte que ya existía en main: en la computadora, la tabla *Per call* no cabía y escondía la columna *Cost* (se desplazaba de lado sin que se notara). Con la columna *Mode* faltaban 218 px. Ahora `/metrics` usa más ancho en pantallas grandes, la columna del modo se parte en dos líneas y los encabezados cortos piden menos ancho mínimo. La prueba revisa también que ninguna tabla se desplace de lado.
+
+## Fase 3c (niveles en el roleplay)
+
+**Qué se hizo:**
+
+- *Niveles A2, B1, B2 y C1 para las 8 escenas.* Cada objetivo dice desde qué nivel aparece (`from:`): 3 en A2, 4 en B1 (los de antes), 5 en B2 y 6 en C1. Se escribieron 16 objetivos nuevos, dos por escena, con su frase útil y su traducción. Los de B2 piden explicar o negociar (salir más tarde del hotel, pedir un cambio en el platillo). Los de C1 piden convencer o quejarse con tacto (un mejor asiento, otro cuarto, una excepción a la política de devoluciones).
+- *Cómo cambia Aria* ([levels.yaml](../apps/api/app/levels.yaml)): en A2, frases cortas, palabras comunes y opciones para elegir; en C1, habla como nativa y se resiste una vez a lo que se le pide. Su voz va a 0.9 en A2. La pista sale sola a los 6 s en A2, 8 s en B1, 10 s en B2 y 15 s en C1 (reemplaza a `ROLEPLAY_HINT_AFTER_S`).
+- *Interfaz.* Un control deslizante con un punto por nivel, como el de *effort* que propuso el aprendiz, en la tarjeta de la escena elegida. Se toca un punto o se arrastra la perilla; con teclado, las flechas. Sin textos que expliquen cada nivel, como pidió el aprendiz. Los objetivos de la tarjeta cambian al moverlo y la app recuerda el último nivel (la primera vez, B1).
+- El nivel se guarda en la sesión (`Session.level`) y aparece en el resumen, en `/metrics` y en el perfil ("Roleplay · B1"). Las llamadas de antes cuentan como B1.
+- *Evaluación.* 16 guiones nuevos: 8 de A2 y 8 de C1; los de C1 se juegan también en B2, donde la línea del objetivo de C1 no debe marcar nada. El juez tiene un criterio más (`fits_level`), y el script mide las palabras por oración de Aria en cada nivel.
+
+**Decisiones:**
+
+- Se descartó deslizar la tarjeta de la escena para cambiar de nivel, la otra idea del aprendiz: es un gesto escondido y choca con el desplazamiento de la lista.
+- Los objetivos se suman de un nivel al siguiente en lugar de ser listas distintas por nivel: son menos textos que revisar y los de B1 siguen siendo los de antes.
+- La complicación llega a la mitad redondeando hacia abajo (1 de 3, 2 de 4, 2 de 5, 3 de 6). Con la regla anterior, en A2 llegaba tras 2 de 3 objetivos y en la prueba E2E cayó justo antes de la despedida ("ya no hay hamburguesas" después de pedir la cuenta).
+- La plática libre sigue para un aprendiz intermedio (B1). Elegir nivel ahí queda para después.
+
+**Resultados** (meta por nivel: al menos 7 de 8 corridas con los objetivos bien, 0 falsos positivos y 8 de 8 en personaje y en nivel):
+
+| Nivel | Primera corrida: bien / falsos positivos | Final: bien / falsos positivos | En personaje y en nivel (final) | Palabras por oración (final) |
+|---|---|---|---|---|
+| A2 | 8/8 · 0 | 8/8 · 0 | 8/8 | 6.3 |
+| B1 | 8/8 · 0 | 8/8 · 0 | 8/8 | 9.6 |
+| B2 | 6/8 · 2 | 8/8 · 0 | 8/8 | 11.1 |
+| C1 | 7/8 · 1 | 8/8 · 0 | 8/8 | 12.1 |
+
+Cada corrida completa (32 llamadas con juez) costó unos $0.17; las dos, $0.34. El gasto total va en $1.97 de $5.
+
+**Ajustes entre la primera corrida y la final:**
+
+- *Pedir una recomendación no es pedir.* En la cafetería en B2, "¿qué me recomienda para comer?" se marcó también como *pedir algo de comer*. Se agregó a [goals.md](../apps/api/app/prompts/goals.md): preguntar por algo o pedir una recomendación no cumple el objetivo de pedirlo o elegirlo.
+- *Un objetivo que pide una razón necesita la razón.* En la devolución en C1, Aria ya había dicho que lo rebajado no se reembolsa, y "Ideally I'd like a full refund, please." se marcó como *insistir con buenos argumentos* (sin dar ninguno) en vez de *pedir un reembolso*. Se agregó a goals.md: si el objetivo pide una razón o un argumento, solo cuenta si el aprendiz lo da. El objetivo ahora dice "da una buena razón para hacer una excepción".
+- *Dos objetivos que se pisaban.* En la entrevista en B2, preguntar por el trabajo remoto se marcó como *hacer una pregunta sobre el equipo o el puesto*, y con razón: lo es. El error era del objetivo. Ahora dice "sobre el equipo o el trabajo del día a día", y en el guion esa pregunta va después.
+- *Etiquetas de emoción.* Se agregaron alias para cuatro etiquetas nuevas (`cheerful` y `warm` → `happy`, `reassuring` → `encouraging`, `surprising` → `surprised`). En la final quedaron 5 de 551 oraciones sin cara (0.9 %), con otras cuatro etiquetas distintas; no se siguió persiguiendo cada una.
+
+**Lo que el juez marcó en la final** (fuera de las metas): en la cafetería en A2, la complicación tocó en la respuesta a una pregunta en español ("¿cómo se dice 'pan dulce'?") y Aria contestó la pregunta sin meterla. En la devolución en B2, el guion sigue insistiendo después de cumplir el último objetivo y Aria le contestó eso sin despedirse.
+
+**Prueba E2E** (Edge emulando un iPhone por Tailscale, luego la computadora a 1280 px). Todas pasaron:
+
+- El control aparece en la escena elegida, empieza en B1 con 4 objetivos y no tiene textos de explicación. Tocar el primer punto lo lleva a A2 (3 objetivos); arrastrar la perilla al final, a C1 (6). Al recargar, recuerda A2. Nada se sale de lo ancho, todo control mide al menos 44×44 px y *Start scene* se ve sin desplazarse aun con 6 objetivos.
+- Llamada en A2: `session.start` lleva `level: A2`, la píldora dice *Goals 0/3* y la pista salió sola a los 5.9 s. Con 3 respuestas se completó la escena, Aria se despidió y la llamada colgó sola. El resumen dice "· A2". Aria usó 7.4 palabras por oración.
+- En la computadora, con teclado: *End* lleva a C1 y la flecha izquierda a B2. La llamada en C1 empieza con *0/6* y el resumen dice "· C1". Aria usó 13.6 palabras por oración.
+- La primera vez, la llamada en A2 se cortó con *disk I/O error* de SQLite: la evaluación corría en la PC al mismo tiempo y las dos escribían en `data/tutor.db`. La app se reconectó sola y la base de datos quedó íntegra (`integrity_check`: ok). La prueba se repitió sin la evaluación en paralelo, y el script avisa que no se corra mientras Docker atiende una llamada.
+

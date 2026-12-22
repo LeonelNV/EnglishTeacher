@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from app.services.llm_client import CallContext, LLMClient
 from app.services.prompts import render_prompt
-from app.services.scenarios import Goal, Scenario
+from app.services.scenarios import DEFAULT_LEVEL, Goal, LevelSettings, Scenario, levels
 
 log = logging.getLogger(__name__)
 
@@ -35,9 +35,11 @@ def _goal_lines(goals: Iterable[Goal], met: Iterable[str] | None = None) -> str:
 
 @dataclass
 class Scene:
-    """A roleplay in progress. `met`: goal ids in the order they were met."""
+    """A roleplay in progress. `scenario`: the scene as played at `level` (only that
+    level's goals, see `Scenario.at`). `met`: goal ids in the order they were met."""
 
     scenario: Scenario
+    level: LevelSettings = field(default_factory=lambda: levels()[DEFAULT_LEVEL])
     met: list[str] = field(default_factory=list)
     twist_used: bool = False
     # The scene was already told to close (a resumed call that was complete counts).
@@ -60,7 +62,8 @@ class Scene:
     def mark(self, goal_ids: Iterable[str]) -> list[str]:
         """Marks goals as met; returns the ones that were not met yet. Decides the
         note for the next reply: the wrap-up once all are met, else the twist once
-        half are."""
+        half are, rounding down (1 of 3, 2 of 4, 2 of 5, 3 of 6), so a short scene
+        still has a goal or two after the complication."""
         pending = {g.id for g in self.pending()}
         new = [g for g in dict.fromkeys(goal_ids) if g in pending]
         self.met.extend(new)
@@ -73,7 +76,7 @@ class Scene:
             not self.complete
             and not self.twist_used
             and self.scenario.twists
-            and 2 * len(self.met) >= len(self.scenario.goals)
+            and len(self.met) >= len(self.scenario.goals) // 2
         ):
             self.twist_used = True
             self._note = TWIST_NOTE.format(twist=random.choice(self.scenario.twists))
@@ -97,6 +100,8 @@ class Scene:
             ARIA_ROLE=s.aria_role,
             USER_ROLE=s.user_role,
             SETTING=s.setting,
+            LEVEL=self.level.id,
+            LEVEL_STYLE=self.level.aria,
             GOALS=_goal_lines(s.goals, self.met),
         )
 

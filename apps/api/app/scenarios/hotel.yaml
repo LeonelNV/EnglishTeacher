@@ -1,7 +1,6 @@
 id: hotel
 title_es: Hacer check-in en un hotel
 title_en: Checking in at a hotel
-level: B1
 aria_role: "A receptionist at the front desk of a hotel in San Francisco"
 user_role: "A guest arriving for a three-night stay"
 user_role_es: "Eres un huésped que llega para quedarse tres noches."
@@ -29,11 +28,26 @@ goals:
       - en: "What's the wifi password?"
         es: "¿Cuál es la contraseña del wifi?"
   - id: ask_recommendation
+    from: B1
     es: Pide una recomendación de algo cerca
     en: Ask for a recommendation of a place nearby
     phrases:
       - en: "Can you recommend a good place to eat nearby?"
         es: "¿Me recomienda un buen lugar para comer cerca de aquí?"
+  - id: late_checkout
+    from: B2
+    es: Pide salir más tarde el último día y explica por qué
+    en: Ask for a late check-out on the last day and explain why
+    phrases:
+      - en: "Would it be possible to check out late on Sunday? My flight is in the evening."
+        es: "¿Sería posible salir más tarde el domingo? Mi vuelo es en la noche."
+  - id: room_change
+    from: C1
+    es: Pide otro cuarto (más tranquilo, más alto o con mejor vista) y convence al recepcionista
+    en: Ask for a different room, like a quieter one or one with a better view, and give reasons to convince the receptionist
+    phrases:
+      - en: "I'm a light sleeper, so I was wondering if you might have a quieter room, away from the elevator?"
+        es: "Tengo el sueño ligero, ¿tendrá un cuarto más tranquilo, lejos del elevador?"
 twists:
   - "The room is not ready yet and the guest has to wait about an hour"
   - "The system shows the reservation for tomorrow instead of today"

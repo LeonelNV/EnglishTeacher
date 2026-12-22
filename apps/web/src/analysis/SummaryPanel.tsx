@@ -126,8 +126,9 @@ function SceneSummary({ scene }: { scene: RoleplaySummary }) {
           · {met}/{scene.goals.length}
         </span>
       </h3>
-      <p className="mb-2 text-sm text-muted" lang="es">
-        {scene.title_es}
+      <p className="mb-2 text-sm text-muted">
+        <span lang="es">{scene.title_es}</span>
+        {scene.level && ` · ${scene.level}`}
       </p>
       <ul className="space-y-1.5" lang="es">
         {scene.goals.map((g) => (

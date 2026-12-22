@@ -40,7 +40,7 @@ from app.services.container import Container
 from app.services.llm_client import CallContext
 from app.services.profile import profile_summary, session_summary
 from app.services.roleplay import GoalTracker, Scene
-from app.services.scenarios import Scenario, scenarios, unused_phrases
+from app.services.scenarios import Scenario, level_settings, scenarios, unused_phrases
 from app.services.sentence_parser import Sentence
 from app.services.turn_taking import looks_unfinished
 from app.services.tutor import CALL_RESUMED, Tutor
@@ -174,6 +174,8 @@ class ConversationSession:
         self._scene: Scene | None = None
         self._goal_tracker: GoalTracker | None = None
         self._goal_tasks: set[asyncio.Task[None]] = set()
+        # Aria's voice speed for this call, relative to TTS_SPEED (a roleplay's level).
+        self._speech_speed = 1.0
 
     async def run(self) -> None:
         if self._resume_id is not None and not await self._take_over(self._resume_id):
@@ -198,10 +200,7 @@ class ConversationSession:
                     "input_sample_rate": STT_SAMPLE_RATE,
                     "output_sample_rate": TTS_SAMPLE_RATE,
                 },
-                "roleplay": {
-                    "hint_after_s": self._c.settings.roleplay_hint_after_s,
-                    "end_after_s": self._c.settings.roleplay_end_after_s,
-                },
+                "roleplay": {"end_after_s": self._c.settings.roleplay_end_after_s},
             }
         )
         try:
@@ -324,15 +323,20 @@ class ConversationSession:
         store = self._c.store
         topic, test, scenario_id = msg.topic, msg.test, msg.scenario_id
         mode: str = msg.mode
+        level_id: str | None = msg.level
         row = await asyncio.to_thread(store.get_session, self.session_id) if self._resumed else None
         if row is not None:
             topic, test, mode, scenario_id = row.topic, row.is_test, row.mode, row.scenario_id
+            level_id = row.level
         scenario: Scenario | None = None
+        level = level_settings(level_id)
         if mode == "roleplay":
-            scenario = scenarios().get(scenario_id or "")
-            if scenario is None:
+            found = scenarios().get(scenario_id or "")
+            if found is None:
                 await self._error("Unknown roleplay scenario.", code="unknown_scenario")
                 return
+            scenario = found.at(level.id)
+            self._speech_speed = level.speech_speed
             topic = None
         if row is not None:
             await asyncio.to_thread(store.reopen_session, self.session_id)
@@ -345,11 +349,13 @@ class ConversationSession:
                 msg.origin,
                 mode,
                 scenario.id if scenario else None,
+                level.id if scenario else None,
             )
         self._analysis.update_profile = not test
         if scenario is not None:
             self._scene = Scene(
                 scenario,
+                level=level,
                 met=row.goals_met.split(",") if row is not None and row.goals_met else [],
                 twist_used=row.twist_used if row is not None else False,
             )
@@ -385,6 +391,7 @@ class ConversationSession:
             extra={
                 "mode": mode,
                 "scenario": scenario.id if scenario else None,
+                "level": level.id if scenario else None,
                 "topic": topic,
                 "profile": profile is not None,
                 "test": test,
@@ -696,6 +703,7 @@ class ConversationSession:
         return {
             "scenario_id": s.id,
             "title_es": s.title_es,
+            "level": scene.level.id,
             "complete": scene.complete,
             "goals": [{"id": g.id, "es": g.es, "met": g.id in scene.met} for g in s.goals],
             "phrases": [p.model_dump() for p in unused_phrases(s, said)],
@@ -802,7 +810,7 @@ class ConversationSession:
         while (sentence := await queue.get()) is not None:
             start = time.perf_counter()
             try:
-                pcm = await self._c.tts.synthesize(sentence.text)
+                pcm = await self._c.tts.synthesize(sentence.text, self._speech_speed)
             except Exception:
                 log.exception("tts failed", extra={"idx": sentence.idx})
                 continue  # the text is already on screen; skip its audio

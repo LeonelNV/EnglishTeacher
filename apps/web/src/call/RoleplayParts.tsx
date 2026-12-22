@@ -1,10 +1,18 @@
 /** Roleplay pieces of the call screen: the scene picker, the goals and the hint. */
 
-import { useState } from 'react'
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 
 import { CheckIcon, ChevronIcon, HintIcon } from '../design/icons'
 import type { Loaded } from '../views/api'
-import { goalProgress, type Hint, type Scenario } from './roleplay'
+import type { Level } from '../ws/protocol'
+import {
+  atLevel,
+  goalProgress,
+  LEVELS,
+  type Hint,
+  type RoleplayCatalog,
+  type Scenario,
+} from './roleplay'
 
 /** The scene's goals, with a check on the ones met. */
 export function GoalsList(props: { scenario: Scenario; met: readonly string[] }) {
@@ -141,34 +149,110 @@ export function HintCard(props: { hint: Hint; onClose: () => void }) {
   )
 }
 
-const LEVEL_STYLE: Record<Scenario['level'], string> = {
-  A2: 'bg-good-soft text-fixed',
-  B1: 'bg-primary-soft text-primary',
-  B2: 'bg-note text-wrong',
+/**
+ * The level of the scene: a track with a stop per level and a knob, like a stepped slider.
+ * Tap a stop or drag the knob; arrow keys move it one level.
+ */
+export function LevelSlider(props: { value: Level; onChange: (level: Level) => void }) {
+  const stops = useRef<HTMLDivElement | null>(null)
+  const index = LEVELS.indexOf(props.value)
+  const last = LEVELS.length - 1
+
+  function pick(clientX: number) {
+    const box = stops.current?.getBoundingClientRect()
+    if (!box || box.width === 0) return
+    const share = Math.min(1, Math.max(0, (clientX - box.left) / box.width))
+    const next = LEVELS[Math.round(share * last)]
+    if (next !== props.value) props.onChange(next)
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const moves: Partial<Record<string, number>> = {
+      ArrowRight: index + 1,
+      ArrowUp: index + 1,
+      ArrowLeft: index - 1,
+      ArrowDown: index - 1,
+      Home: 0,
+      End: last,
+    }
+    const to = moves[event.key]
+    if (to === undefined) return
+    event.preventDefault()
+    const next = LEVELS[Math.min(last, Math.max(0, to))]
+    if (next !== props.value) props.onChange(next)
+  }
+
+  return (
+    <div className="flex items-center gap-3">
+      <span id="level-label" className="text-sm font-medium text-muted">
+        Level
+      </span>
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-labelledby="level-label"
+        aria-valuemin={0}
+        aria-valuemax={last}
+        aria-valuenow={index}
+        aria-valuetext={props.value}
+        onKeyDown={onKeyDown}
+        onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
+          event.currentTarget.setPointerCapture(event.pointerId)
+          pick(event.clientX)
+        }}
+        onPointerMove={(event: PointerEvent<HTMLDivElement>) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event.clientX)
+        }}
+        className="flex h-11 min-w-0 flex-1 cursor-pointer touch-pan-y items-center rounded-full border border-line bg-surface-soft px-5 focus-visible:outline-3 focus-visible:outline-speaking"
+      >
+        <div ref={stops} className="relative h-full flex-1">
+          <span className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-line" />
+          {LEVELS.map((lvl, i) => (
+            <span
+              key={lvl}
+              className="absolute top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted/60"
+              style={{ left: `${String((i / last) * 100)}%` }}
+            />
+          ))}
+          <span
+            data-testid="level-knob"
+            className="absolute top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary shadow-md transition-[left] duration-150 motion-reduce:transition-none"
+            style={{ left: `${String((index / last) * 100)}%` }}
+          />
+        </div>
+      </div>
+      <span className="w-7 text-right font-semibold tabular-nums" aria-hidden="true">
+        {props.value}
+      </span>
+    </div>
+  )
 }
 
-/** The scene list on the start screen (radio buttons). */
+/** The scene list on the start screen (radio buttons). The chosen scene opens with the
+ * level slider and its goals at that level. */
 export function ScenarioPicker(props: {
-  scenarios: Loaded<Scenario[]>
+  catalog: Loaded<RoleplayCatalog>
   selected: string
   onSelect: (id: string) => void
+  level: Level
+  onLevelChange: (level: Level) => void
 }) {
-  const { scenarios } = props
-  if (scenarios.status === 'loading') {
+  const { catalog } = props
+  if (catalog.status === 'loading') {
     return <p className="text-sm text-muted">Loading scenes…</p>
   }
-  if (scenarios.status === 'error') {
-    return <p className="text-sm text-wrong">Could not load the scenes. {scenarios.message}</p>
+  if (catalog.status === 'error') {
+    return <p className="text-sm text-wrong">Could not load the scenes. {catalog.message}</p>
   }
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1.5 text-sm font-medium text-muted">Scene</legend>
-      {scenarios.data.map((s) => {
+      {catalog.data.scenarios.map((s) => {
         const checked = s.id === props.selected
         return (
           <div
             key={s.id}
-            className={`rounded-2xl border transition-colors has-focus-visible:outline-3 has-focus-visible:outline-speaking ${
+            className={`rounded-2xl border transition-colors has-[input:focus-visible]:outline-3 has-[input:focus-visible]:outline-speaking ${
               checked ? 'border-primary bg-primary-soft/60' : 'border-line bg-surface'
             }`}
           >
@@ -183,27 +267,23 @@ export function ScenarioPicker(props: {
                 }}
                 className="sr-only"
               />
-              <span className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 font-semibold">{s.title_en}</span>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${LEVEL_STYLE[s.level]}`}
-                >
-                  {s.level}
-                </span>
-              </span>
+              <span className="block font-semibold">{s.title_en}</span>
               <span className="block text-sm text-muted" lang="es">
                 {s.title_es}
               </span>
             </label>
             {checked && (
               <div className="mx-3 mb-3 border-t border-line pt-2" data-testid="scene-details">
-                <p className="mb-1.5 text-sm" lang="es">
+                <p className="mb-2 text-sm" lang="es">
                   {s.user_role_es}
                 </p>
+                <div className="mb-2">
+                  <LevelSlider value={props.level} onChange={props.onLevelChange} />
+                </div>
                 <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">
                   Your goals
                 </p>
-                <GoalsList scenario={s} met={[]} />
+                <GoalsList scenario={atLevel(s, props.level)} met={[]} />
               </div>
             )}
           </div>

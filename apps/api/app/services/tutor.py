@@ -13,6 +13,7 @@ from app.providers.llm import ChatMessage
 from app.services.llm_client import CallContext, LLMClient
 from app.services.prompts import render_prompt
 from app.services.roleplay import Scene
+from app.services.scenarios import FREE_TALK_LEVEL, levels
 from app.services.sentence_parser import Sentence, SentenceParser
 
 log = logging.getLogger(__name__)
@@ -92,13 +93,16 @@ class Tutor:
     def system_prompt(self) -> str:
         if self._scene is not None:
             mode = self._scene.prompt()
+            level = self._scene.level
         else:
+            level = levels()[FREE_TALK_LEVEL]
             topic = f"The learner chose: {self._topic}." if self._topic else "Free conversation."
             mode = render_prompt("modes/free", TOPIC=topic)
         return render_prompt(
             "tutor",
             CHARACTER_NAME=self._persona.name,
             CHARACTER_PERSONA=self._persona.description,
+            LEARNER_LEVEL=level.learner,
             MODE=mode.strip(),
             EMOTIONS=", ".join(e.value for e in Emotion),
             PROFILE_SUMMARY=self._profile_summary or NO_PROFILE,

@@ -15,7 +15,13 @@ import { float32ToPcm16 } from '../audio/pcm'
 import { PauseDetector } from '../audio/pauseDetector'
 import { AudioPlayer } from '../audio/player'
 import { SessionClient, type ConnectionStatus } from '../ws/client'
-import { appOrigin, sessionUrl, type ClientMessage, type ServerMessage } from '../ws/protocol'
+import {
+  appOrigin,
+  sessionUrl,
+  type ClientMessage,
+  type Level,
+  type ServerMessage,
+} from '../ws/protocol'
 import { activeTutorTurn, type CallAction, type CallState, type PauseReason } from './callReducer'
 import { reconnectDelay } from './reconnect'
 import { ScreenWakeLock } from './wakeLock'
@@ -37,15 +43,18 @@ function pausesWhenHidden(): boolean {
 }
 
 /** What the learner chose on the start screen. */
-export type CallSetup = { mode: 'free'; topic: string } | { mode: 'roleplay'; scenarioId: string }
+export type CallSetup =
+  { mode: 'free'; topic: string } | { mode: 'roleplay'; scenarioId: string; level: Level }
 
 type StartFields = Pick<
   Extract<ClientMessage, { type: 'session.start' }>,
-  'mode' | 'topic' | 'scenario_id'
+  'mode' | 'topic' | 'scenario_id' | 'level'
 >
 
 function startFields(setup: CallSetup): StartFields {
-  if (setup.mode === 'roleplay') return { mode: 'roleplay', scenario_id: setup.scenarioId }
+  if (setup.mode === 'roleplay') {
+    return { mode: 'roleplay', scenario_id: setup.scenarioId, level: setup.level }
+  }
   return setup.topic ? { mode: 'free', topic: setup.topic } : { mode: 'free' }
 }
 

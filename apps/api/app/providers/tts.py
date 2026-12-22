@@ -16,8 +16,9 @@ class TTSProvider(Protocol):
     name: str
     sample_rate: int
 
-    async def synthesize(self, text: str) -> bytes:
-        """Returns PCM16 little-endian mono at `sample_rate`."""
+    async def synthesize(self, text: str, speed: float = 1.0) -> bytes:
+        """Returns PCM16 little-endian mono at `sample_rate`. `speed`: relative to the
+        provider's own speed (TTS_SPEED)."""
         ...
 
 
@@ -44,14 +45,14 @@ class KokoroTTS:
     def warm_up(self) -> None:
         self._synthesize_sync("Hi.")
 
-    async def synthesize(self, text: str) -> bytes:
+    async def synthesize(self, text: str, speed: float = 1.0) -> bytes:
         async with self._lock:
-            return await asyncio.to_thread(self._synthesize_sync, text)
+            return await asyncio.to_thread(self._synthesize_sync, text, speed)
 
-    def _synthesize_sync(self, text: str) -> bytes:
+    def _synthesize_sync(self, text: str, speed: float = 1.0) -> bytes:
         chunks = [
             result.audio.detach().cpu().numpy()
-            for result in self._pipeline(text, voice=self._voice, speed=self._speed)
+            for result in self._pipeline(text, voice=self._voice, speed=self._speed * speed)
             if result.audio is not None
         ]
         if not chunks:

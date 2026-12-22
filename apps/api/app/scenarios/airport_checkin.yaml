@@ -1,7 +1,6 @@
 id: airport_checkin
 title_es: Documentar en el aeropuerto
 title_en: Checking in at the airport
-level: B1
 aria_role: "An airline check-in agent at Dallas airport"
 user_role: "A passenger checking in for a flight to New York"
 user_role_es: "Eres un pasajero que va a documentar su vuelo a Nueva York."
@@ -20,12 +19,29 @@ goals:
     phrases:
       - en: "I'd like to check this bag."
         es: "Quisiera documentar esta maleta."
+  - id: ask_carry_on
+    from: B2
+    es: Pregunta si puedes llevar algo en el equipaje de mano
+    en: Ask whether they can take something in their carry-on bag, like a laptop or a liquid
+    phrases:
+      - en: "Can I take my laptop in my carry-on?"
+        es: "¿Puedo llevar mi laptop en el equipaje de mano?"
   - id: choose_seat
+    from: B1
     es: Pide un asiento de ventana o de pasillo
     en: Ask for a window or an aisle seat
     phrases:
       - en: "Could I have a window seat, please?"
         es: "¿Me puede dar un asiento de ventana, por favor?"
+  - id: better_seat
+    from: C1
+    es: Pide un mejor asiento (salida de emergencia o upgrade) y da una buena razón
+    en: Ask for a better seat, like an exit row or an upgrade, and give a good reason for it
+    phrases:
+      - en: "I'm quite tall, so is there any chance I could get an exit row seat?"
+        es: "Mido bastante, ¿habrá chance de que me dé un asiento en la salida de emergencia?"
+      - en: "Is there any chance of an upgrade? I'd be happy to pay a little extra."
+        es: "¿Habrá chance de un upgrade? Con gusto pago un poco más."
   - id: ask_gate
     es: Pregunta la puerta o la hora de abordaje
     en: Ask about the gate or the boarding time

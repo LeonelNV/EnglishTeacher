@@ -77,6 +77,7 @@ class Store:
         origin: str | None = None,
         mode: str = "free",
         scenario_id: str | None = None,
+        level: str | None = None,
     ) -> None:
         with self._db() as db:
             db.add(
@@ -87,6 +88,7 @@ class Store:
                     origin=origin,
                     mode=mode,
                     scenario_id=scenario_id,
+                    level=level,
                 )
             )
             db.commit()

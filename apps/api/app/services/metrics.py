@@ -133,7 +133,7 @@ def metrics_view(
                 "session_id": s.id,
                 "started_at": s.started_at.isoformat(),
                 "topic": s.topic,
-                **call_mode(s.mode, s.scenario_id),
+                **call_mode(s.mode, s.scenario_id, s.level),
                 "test": s.is_test,
                 "origin": s.origin,
                 "rtt_ms": _rounded(s.rtt_ms),

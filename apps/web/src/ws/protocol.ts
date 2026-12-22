@@ -11,13 +11,17 @@ export type AppOrigin = 'pc' | 'lan' | 'tailnet' | 'other'
 /** Free talk about a topic, or a roleplay scene (PLAN_V2.md, sections 5 and 7). */
 export type CallMode = 'free' | 'roleplay'
 
+/** A roleplay's level, which the learner picks. */
+export type Level = 'A2' | 'B1' | 'B2' | 'C1'
+
 export type ClientMessage =
   | {
       type: 'session.start'
       mode?: CallMode
       topic?: string
-      /** The roleplay scene (mode 'roleplay'). */
+      /** The roleplay scene and its level (mode 'roleplay'). */
       scenario_id?: string
+      level?: Level
       test?: boolean
       origin?: AppOrigin
       /** False: continue a paused call without Aria speaking (to hang up). */
@@ -95,6 +99,7 @@ export interface Phrase {
 export interface RoleplaySummary {
   scenario_id: string
   title_es: string
+  level?: Level
   complete: boolean
   goals: { id: string; es: string; met: boolean }[]
   /** The scene's useful phrases the learner never said. */
@@ -131,9 +136,9 @@ export type ServerMessage =
       session_id: string
       resumed?: boolean
       audio: AudioCapabilities
-      /** Roleplay: seconds of silence before a hint shows, and before the call ends by
-       * itself once Aria said goodbye (0: never). */
-      roleplay?: { hint_after_s: number; end_after_s?: number }
+      /** Roleplay: seconds of silence before the call ends by itself once Aria said
+       * goodbye (0: never). When a hint shows depends on the level (GET /api/scenarios). */
+      roleplay?: { end_after_s?: number }
     }
   /** turn_id is null (and text empty) when the audio had no intelligible speech. */
   | { type: 'transcript.user'; turn_id: number | null; text: string }

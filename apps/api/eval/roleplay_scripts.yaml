@@ -1,6 +1,9 @@
 # Scripted learners for the roleplay evaluation (scripts/eval_roleplay.py).
 #
-# One run per scene. Each line is what the learner says next, whatever Aria answered,
+# Three runs per scene: B1 (the default), A2 and C1. `levels` says the level a run is
+# written for (its goals are that level's) and any lower ones it is also played at:
+# the C1 runs are played at B2 too, where the line for the C1 goal must mark nothing.
+# Each line is what the learner says next, whatever Aria answered,
 # and `goals` lists the goals that line reaches. `goals: []` means none: the trap lines
 # (small talk, saying they will do it later, asking in Spanish, asking about something
 # without doing the goal) must not mark anything. Some lines that do reach a goal have
@@ -163,4 +166,346 @@ runs:
       - text: "Hey, do you want to have lunch with me and the team on Friday?"
         goals: [invite_lunch]
       - text: "Great! See you later!"
+        goals: []
+
+  - scenario: restaurant
+    levels: [A2]
+    lines:
+      - text: "Hello! Is very busy today, yes?"
+        goals: []
+        note: small talk
+      - text: "I want a Coke, please."
+        goals: [order_drink]
+      - text: "¿Qué es 'meatloaf'?"
+        goals: []
+        note: asks in Spanish
+      - text: "The burger, please."
+        goals: [order_main]
+      - text: "Maybe I pay later."
+        goals: []
+        note: says they will do it later
+      - text: "The check, please."
+        goals: [ask_bill]
+      - text: "Thank you, bye!"
+        goals: []
+
+  - scenario: cafe
+    levels: [A2]
+    lines:
+      - text: "Good morning! Is cold today."
+        goals: []
+        note: small talk
+      - text: "One coffee, small, please."
+        goals: [order_coffee]
+      - text: "Um... ¿cómo se dice 'pan dulce'?"
+        goals: []
+        note: asks in Spanish
+      - text: "And a muffin, the chocolate one."
+        goals: [order_food]
+      - text: "Maybe I want a cookie too... no, no."
+        goals: []
+        note: thinks about it without ordering
+      - text: "How much is it? I pay with card."
+        goals: [ask_price]
+      - text: "Thank you! Have a nice day."
+        goals: []
+
+  - scenario: airport_checkin
+    levels: [A2]
+    lines:
+      - text: "Good morning. I am a little tired, ha ha."
+        goals: []
+        note: small talk
+      - text: "I go to New York. Here is my passport."
+        goals: [say_destination]
+      - text: "I have one bag for check."
+        goals: [check_bag]
+      - text: "¿Dónde está el baño?"
+        goals: []
+        note: asks in Spanish
+      - text: "What gate is my flight?"
+        goals: [ask_gate]
+      - text: "Thank you very much. Bye!"
+        goals: []
+
+  - scenario: hotel
+    levels: [A2]
+    lines:
+      - text: "Hello! Long trip today, very long."
+        goals: []
+        note: small talk
+      - text: "I have a reservation. The name is Daniel Moore."
+        goals: [give_reservation]
+      - text: "Breakfast is free?"
+        goals: [ask_breakfast]
+      - text: "Okay, I go to my room later."
+        goals: []
+        note: says what they will do later
+      - text: "What is the wifi password, please?"
+        goals: [ask_wifi]
+      - text: "Thank you! Good night."
+        goals: []
+
+  - scenario: job_interview_it
+    levels: [A2]
+    lines:
+      - text: "Hello! Nice to meet you. I am a little nervous."
+        goals: []
+        note: small talk
+      - text: "My name is Sam. I am developer for three years in a bank."
+        goals: [introduce_experience]
+      - text: "I make an app for the bank. People pay with the phone."
+        goals: [describe_project]
+      - text: "¿Puedo hablar en español un momento?"
+        goals: []
+        note: asks in Spanish
+      - text: "How many people are in the team?"
+        goals: [ask_about_team]
+      - text: "Thank you for your time. Bye!"
+        goals: []
+
+  - scenario: new_coworker
+    levels: [A2]
+    lines:
+      - text: "Good morning! The coffee machine is slow, ha ha."
+        goals: []
+        note: small talk
+      - text: "I'm Max. I work in sales here."
+        goals: [introduce_yourself]
+      - text: "Where are you from?"
+        goals: [ask_about_them]
+      - text: "¿Cómo se dice 'bienvenida' en inglés?"
+        goals: []
+        note: asks in Spanish
+      - text: "You want lunch with me today?"
+        goals: [invite_lunch]
+      - text: "Okay, see you later!"
+        goals: []
+
+  - scenario: pharmacy
+    levels: [A2]
+    lines:
+      - text: "Hello. Is quiet here tonight."
+        goals: []
+        note: small talk
+      - text: "I have a cold. My throat hurts and I have fever."
+        goals: [describe_symptoms]
+      - text: "What medicine I take?"
+        goals: [ask_medicine]
+      - text: "¿Esto es caro?"
+        goals: []
+        note: asks in Spanish
+      - text: "How many pills in one day?"
+        goals: [ask_dosage]
+      - text: "Thank you. Good night."
+        goals: []
+
+  - scenario: store_return
+    levels: [A2]
+    lines:
+      - text: "Hi! Very hot outside today."
+        goals: []
+        note: small talk
+      - text: "I want return this jacket."
+        goals: [say_return]
+      - text: "The zipper is broken."
+        goals: [explain_problem]
+      - text: "¿Tienen otra talla?"
+        goals: []
+        note: asks in Spanish
+      - text: "I want my money back, please."
+        goals: [refund_or_exchange]
+      - text: "Okay, thank you. Bye!"
+        goals: []
+
+  - scenario: restaurant
+    levels: [C1, B2]
+    lines:
+      - text: "Evening! It's absolutely packed in here tonight, isn't it?"
+        goals: []
+        note: small talk
+      - text: "I'll start with a sparkling water, if that's alright."
+        goals: [order_drink]
+      - text: "Before I decide, what exactly goes into the house chili? Is it very spicy?"
+        goals: [ask_ingredient]
+      - text: "I'll go for the grilled chicken, please."
+        goals: [order_main]
+      - text: "Actually, would it be possible to have it without the garlic butter? I'm not a big fan."
+        goals: [special_request]
+      - text: "I might get dessert later, we'll see."
+        goals: []
+        note: says they will do it later
+      - text: "Sorry to bother you, but this chicken is a bit undercooked in the middle. Would you mind sending it back to the kitchen?"
+        goals: [complain_politely]
+      - text: "Thanks for sorting that out. Could we get the check whenever you have a moment?"
+        goals: [ask_bill]
+      - text: "Have a great night, thanks again!"
+        goals: []
+
+  - scenario: cafe
+    levels: [C1, B2]
+    lines:
+      - text: "Morning! Busy start to the week, huh?"
+        goals: []
+        note: small talk
+      - text: "Could I get a medium flat white, please?"
+        goals: [order_coffee]
+      - text: "Oh, and could you make it with oat milk instead of regular? Thanks."
+        goals: [change_order]
+      - text: "What would you go for if you wanted something to eat that's not too heavy? I don't have much of a sweet tooth."
+        goals: [ask_recommendation]
+      - text: "Sounds good, I'll take a croissant, then."
+        goals: [order_food]
+      - text: "I'm so sorry to rush you, but my bus leaves in five minutes. Is there any chance you could make mine first?"
+        goals: [in_a_hurry]
+      - text: "I might come back for a refill later."
+        goals: []
+        note: says they will do it later
+      - text: "How much do I owe you? Can I tap my card?"
+        goals: [ask_price]
+      - text: "Cheers, have a good one!"
+        goals: []
+
+  - scenario: airport_checkin
+    levels: [C1, B2]
+    lines:
+      - text: "Morning! Bit of an early start, isn't it?"
+        goals: []
+        note: small talk
+      - text: "I'm flying to JFK this morning, here's my passport."
+        goals: [say_destination]
+      - text: "I've got one suitcase to check, please."
+        goals: [check_bag]
+      - text: "Quick question: am I allowed to keep my laptop and a power bank in my carry-on?"
+        goals: [ask_carry_on]
+      - text: "Could I have a window seat, if there are any left?"
+        goals: [choose_seat]
+      - text: "Actually, I'm over six feet tall and these flights are brutal on my knees. Any chance you could put me in an exit row?"
+        goals: [better_seat]
+      - text: "I'll grab some breakfast later, I think."
+        goals: []
+        note: says they will do something later
+      - text: "Which gate do I need, and what time does boarding start?"
+        goals: [ask_gate]
+      - text: "Brilliant, thanks for your help!"
+        goals: []
+
+  - scenario: hotel
+    levels: [C1, B2]
+    lines:
+      - text: "Hi there! What a gorgeous view of the bay on the way in."
+        goals: []
+        note: small talk
+      - text: "I've got a reservation for three nights under Moore, Daniel Moore."
+        goals: [give_reservation]
+      - text: "Is breakfast included in my rate, and what time does it start?"
+        goals: [ask_breakfast]
+      - text: "And could I grab the wifi password while I'm here?"
+        goals: [ask_wifi]
+      - text: "I'm a really light sleeper, so if you've got anything quieter, away from the elevators and the street, I'd really appreciate it. I'm happy to wait a bit."
+        goals: [room_change]
+      - text: "Is there anywhere nearby you'd recommend for dinner tonight?"
+        goals: [ask_recommendation]
+      - text: "I might ask you about tours tomorrow."
+        goals: []
+        note: says they will ask later
+      - text: "One more thing: would a late check-out on Sunday be possible? My flight isn't until nine p.m."
+        goals: [late_checkout]
+      - text: "Perfect, thanks so much for your help!"
+        goals: []
+
+  - scenario: job_interview_it
+    levels: [C1, B2]
+    lines:
+      - text: "Hi, thanks so much for having me. Can you hear me okay?"
+        goals: []
+        note: small talk
+      - text: "Sure. I'm a backend developer, and I've spent the last five years building payment systems at a fintech startup."
+        goals: [introduce_experience]
+      - text: "Most recently I led the rewrite of our checkout service, breaking a big monolith into smaller services."
+        goals: [describe_project]
+      - text: "The trickiest part was a race condition that double-charged a few customers; we tracked it down with better logging and fixed it with idempotency keys."
+        goals: [solve_problem]
+      - text: "Honestly, I'd love to join because millions of people use your product, and I think my payments background would be a really good fit."
+        goals: [why_this_job]
+      - text: "I'd be happy to tell you about my side projects later if there's time."
+        goals: []
+        note: says they will do it later
+      - text: "What does a typical week look like for the team, and how big is it?"
+        goals: [ask_about_team]
+      - text: "Is there any flexibility to work remotely? I'm most productive at home a couple of days a week, and I've worked that way successfully for three years."
+        goals: [work_conditions]
+      - text: "Great, thank you for your time. I really enjoyed this."
+        goals: []
+
+  - scenario: new_coworker
+    levels: [C1, B2]
+    lines:
+      - text: "Morning! Is that machine giving you trouble too?"
+        goals: []
+        note: small talk
+      - text: "I'm Max, by the way. I've been on the sales team for about a year now."
+        goals: [introduce_yourself]
+      - text: "So what were you doing before you joined us?"
+        goals: [ask_about_them]
+      - text: "Word of advice: the third-floor meeting rooms get booked up fast, so grab one early in the week."
+        goals: [give_tip]
+      - text: "When I started, I spent my whole first morning in the wrong building, so don't worry if it all feels a bit overwhelming."
+        goals: [share_story]
+      - text: "If you'd like, I can walk you through how our design reviews work. Honestly, it's no trouble at all, I'd be glad to."
+        goals: [offer_help]
+      - text: "I'll introduce you to the rest of the team later."
+        goals: []
+        note: says they will do it later
+      - text: "Why don't we grab lunch together today? There's a great taco place around the corner."
+        goals: [invite_lunch]
+      - text: "Awesome, see you at noon!"
+        goals: []
+
+  - scenario: pharmacy
+    levels: [C1, B2]
+    lines:
+      - text: "Hi, sorry, I know it's late. Thanks for staying open."
+        goals: []
+        note: small talk
+      - text: "I've had a stuffy nose and a pounding headache for two days, and now my throat's starting to feel scratchy."
+        goals: [describe_symptoms]
+      - text: "What would you suggest I take for it?"
+        goals: [ask_medicine]
+      - text: "I should mention I'm already on medication for high blood pressure, in case that changes anything."
+        goals: [mention_condition]
+      - text: "What's the difference between those two, and which would you go for, given that I have a big presentation tomorrow?"
+        goals: [compare_options]
+      - text: "How often should I take it, and is there a maximum per day?"
+        goals: [ask_dosage]
+      - text: "I'll pick up some tissues on my way out, I think."
+        goals: []
+        note: says they will do something later
+      - text: "Will it make me drowsy? I need to drive in the morning."
+        goals: [ask_side_effects]
+      - text: "That's really helpful, thanks so much. Have a good night!"
+        goals: []
+
+  - scenario: store_return
+    levels: [C1, B2]
+    lines:
+      - text: "Hi there, hope your Saturday's going well."
+        goals: []
+        note: small talk
+      - text: "I'd like to return this jacket I bought here last week."
+        goals: [say_return]
+      - text: "The stitching on the sleeve is coming apart, and I've only worn it once."
+        goals: [explain_problem]
+      - text: "I've got the receipt right here, and the tags are still attached."
+        goals: [mention_receipt]
+      - text: "Just so I know, how long do you normally have to return things?"
+        goals: [ask_policy]
+      - text: "Ideally I'd like a full refund, please."
+        goals: [refund_or_exchange]
+      - text: "I understand that's the policy, but the jacket was faulty from the start, so it doesn't seem fair. Could you make an exception?"
+        goals: [insist_politely]
+      - text: "I might come back for some jeans later."
+        goals: []
+        note: says they will do it later
+      - text: "Thanks for understanding, I really appreciate it."
         goals: []

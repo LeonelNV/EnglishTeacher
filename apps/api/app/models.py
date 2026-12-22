@@ -32,6 +32,9 @@ class Session(SQLModel, table=True):
     # "free" or "roleplay" (PLAN_V2.md, section 5); `scenario_id` for a roleplay.
     mode: str = "free"
     scenario_id: str | None = None
+    # A roleplay's level (A2, B1, B2, C1). None: free talk, or a roleplay from before
+    # levels existed (played at B1).
+    level: str | None = None
     # Roleplay progress, so a resumed call keeps it: the goals met (comma-separated
     # ids, in the order they were met) and whether Aria already brought in a twist.
     goals_met: str = ""

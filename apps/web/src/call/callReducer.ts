@@ -73,8 +73,6 @@ export interface CallState {
   reconnectAttempt: number
   /** Roleplay: the goals met so far (null: not a roleplay, or no update yet). */
   goals: { met: string[]; complete: boolean } | null
-  /** Roleplay: seconds of silence after Aria's turn before a hint shows (0: never). */
-  hintAfterS: number
   /** Roleplay: the latest reply in which Aria said goodbye at the end of the scene. */
   closingTurn: number | null
   /** Roleplay: seconds of silence after that goodbye before the call ends (0: never). */
@@ -118,7 +116,6 @@ export const initialCallState: CallState = {
   pauseReason: null,
   reconnectAttempt: 0,
   goals: null,
-  hintAfterS: 0,
   closingTurn: null,
   endAfterS: 0,
 }
@@ -267,7 +264,6 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
         pauseReason: null,
         reconnectAttempt: 0,
         error: null,
-        hintAfterS: msg.roleplay?.hint_after_s ?? 0,
         endAfterS: msg.roleplay?.end_after_s ?? 0,
         // A resumed call: Aria speaks first (welcome back, or her answer).
         waitingForTutor: msg.resumed ? true : state.waitingForTutor,

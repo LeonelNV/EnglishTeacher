@@ -1,7 +1,6 @@
 id: store_return
 title_es: Devolver algo en una tienda
 title_en: Returning something at a store
-level: B1
 aria_role: "A customer service clerk at a clothing store in a mall in Miami"
 user_role: "A customer who wants to return a jacket bought last week"
 user_role_es: "Eres un cliente que quiere devolver una chamarra que compró la semana pasada."
@@ -23,11 +22,19 @@ goals:
       - en: "The zipper is broken."
         es: "El cierre está roto."
   - id: mention_receipt
+    from: B1
     es: Habla del ticket de compra
     en: Talk about the receipt, for example that they have it or lost it
     phrases:
       - en: "Here's the receipt."
         es: "Aquí está el ticket."
+  - id: ask_policy
+    from: B2
+    es: Pregunta por la política de devoluciones (cuántos días tienes, qué condiciones)
+    en: Ask about the return policy, like how many days they have or what the conditions are
+    phrases:
+      - en: "How many days do I have to return something?"
+        es: "¿Cuántos días tengo para devolver algo?"
   - id: refund_or_exchange
     es: Pide un reembolso o un cambio
     en: Ask for a refund or an exchange
@@ -36,6 +43,13 @@ goals:
         es: "¿Me pueden regresar el dinero?"
       - en: "Could I exchange it for a bigger size?"
         es: "¿La puedo cambiar por una talla más grande?"
+  - id: insist_politely
+    from: C1
+    es: Cuando te digan que no, insiste con tacto y da una buena razón para hacer una excepción
+    en: After the clerk says no, insist politely and give a good reason why they should make an exception
+    phrases:
+      - en: "I understand it's the policy, but it was already damaged when I bought it. Could you make an exception?"
+        es: "Entiendo que es la política, pero ya venía dañada cuando la compré. ¿Podría hacer una excepción?"
 twists:
   - "The jacket was on sale, and sale items can only be exchanged, not refunded"
   - "The store doesn't have the jacket in another size right now"

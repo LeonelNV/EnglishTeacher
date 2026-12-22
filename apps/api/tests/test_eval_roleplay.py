@@ -24,23 +24,32 @@ from tests.fakes import FakeProvider, make_settings
 
 def test_the_set_covers_every_scene_and_goal() -> None:
     scripts = load_scripts()
-    assert len(scripts) == 8
+    assert len(scripts) == 24
     assert all(any(not line.goals for line in s.lines[:-1]) for s in scripts)  # traps
+    played = sorted((s.scenario, lvl) for s in scripts for lvl in s.levels)
+    assert len(played) == len(set(played)) == 32  # every scene at every level, once
 
 
 def test_the_set_is_checked_against_the_scenes(tmp_path: Path) -> None:
-    def write(lines: str) -> Path:
+    def write(lines: str, levels: str = "[B1]") -> Path:
         path = tmp_path / "s.yaml"
-        path.write_text(f"runs:\n  - scenario: cafe\n    lines:\n{lines}", encoding="utf-8")
+        body = f"runs:\n  - scenario: cafe\n    levels: {levels}\n    lines:\n{lines}"
+        path.write_text(body, encoding="utf-8")
         return path
 
     goals = ["order_coffee", "change_order", "order_food", "ask_price"]
     lines = "".join(f"      - {{text: x, goals: [{g}]}}\n" for g in goals)
+    bye = "      - {text: bye, goals: []}\n"
     with pytest.raises(ValueError, match="line after the last goal"):
         load_scripts(write(lines))
     with pytest.raises(ValueError, match="exactly once"):
-        load_scripts(write(lines + lines + "      - {text: bye, goals: []}\n"))
-    assert len(load_scripts(write(lines + "      - {text: bye, goals: []}\n"))) == 1
+        load_scripts(write(lines + lines + bye))
+    assert len(load_scripts(write(lines + bye))) == 1
+    # At A2 the cafe has 3 goals: change_order (from B1 on) is not one of them.
+    with pytest.raises(ValueError, match="exactly once"):
+        load_scripts(write(lines + bye, "[A2]"))
+    with pytest.raises(ValueError, match="lower than the first"):
+        load_scripts(write(lines + bye, "[B1, C1]"))
 
 
 def line(expected: list[str], marked: list[str]) -> LineResult:
@@ -91,7 +100,7 @@ async def test_a_scripted_run_follows_the_call(tmp_path: Path) -> None:
             Line("Bye!", []),
         ],
     )
-    opening, lines = await play(c, script, "eval-test", Pacer(0))
+    opening, lines = await play(c, script, "B1", "eval-test", Pacer(0))
     assert opening == "Good morning! What can I get started for you?"
     assert [x.marked for x in lines] == [
         ["order_coffee", "change_order"],
@@ -102,3 +111,24 @@ async def test_a_scripted_run_follows_the_call(tmp_path: Path) -> None:
     assert lines[1].note is not None and lines[1].note.startswith("twist: ")  # half met
     assert lines[3].note == "wrap_up"  # all met
     assert score_goals(lines).right
+
+
+async def test_at_a_lower_level_the_goals_it_lacks_expect_nothing(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        default="[happy] Sure!",
+        json_replies=[json.dumps({"met": g}) for g in (["order_coffee"], [], ["ask_price"], [])],
+    )
+    c = build_container(make_settings(tmp_path), provider_factory=lambda *a, **k: provider)
+    script = Script(
+        "cafe",
+        [
+            Line("A latte.", ["order_coffee"]),
+            Line("With oat milk.", ["change_order"]),  # B1 and up
+            Line("How much?", ["ask_price"]),
+            Line("Bye!", []),
+        ],
+        ["B1", "A2"],
+    )
+    _, lines = await play(c, script, "A2", "eval-test", Pacer(0))
+    assert [x.expected for x in lines] == [["order_coffee"], [], ["ask_price"], []]
+    assert "change_order" not in json.dumps(provider.calls)  # not a goal at A2
