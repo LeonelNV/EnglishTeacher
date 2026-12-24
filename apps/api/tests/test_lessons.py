@@ -654,9 +654,11 @@ def test_a_whole_lesson(client: TestClient, provider: FakeProvider) -> None:
         ]
         assert [m["idx"] for m in explained if m["type"] == "tutor.sentence"] == list(range(8))
         assert tutor_calls(provider)[1][-1]["content"].endswith(WARMUP_OVER_NOTE)
-        # The "plan ready" update can arrive after the explanation started: another copy.
+        # The "plan ready" update is sent in parallel: it can arrive in this answer, still
+        # in the warm-up, or after the explanation started (another copy).
         updates = [m for m in explained if m["type"] == "lesson.update"]
-        explaining, practicing = updates[0], updates[-1]
+        explaining = next(m for m in updates if m["phase"] != "warmup")
+        practicing = updates[-1]
         assert explaining["phase"] == "explanation" and explaining["explanation"]
         # Once the explanation is over, the practice starts (before the turn ends).
         assert practicing["phase"] == "practice" and practicing["drill"]["n"] == 1
