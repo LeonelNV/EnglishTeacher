@@ -2,11 +2,19 @@
 Pure functions over rows the store already keeps; no LLM involved."""
 
 import math
-from collections import defaultdict
-from collections.abc import Sequence
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Sequence
 from typing import Any
 
-from app.models import LLMCall, Session, TurnMetrics
+from app.models import (
+    DrillAttempt,
+    ErrorRecord,
+    FluencyRecord,
+    LessonSession,
+    LLMCall,
+    Session,
+    TurnMetrics,
+)
 from app.services.scenarios import call_mode
 
 # Stages of a voice turn, in pipeline order (TurnMetrics columns).
@@ -151,3 +159,63 @@ def metrics_view(
         "per_session": per_session,
         "llm": llm_usage(calls),
     }
+
+
+# --- do the lessons work? (PLAN_V2.md, section 6.6) ---------------------------------
+
+
+def _error_rate(
+    answers: Iterable[FluencyRecord], error_turns: Counter[int], min_words: int
+) -> dict[str, Any]:
+    """Mistakes per 100 spoken words in some answers; None with too few words."""
+    words = errors = 0
+    for answer in answers:
+        words += answer.words
+        errors += error_turns[answer.turn_id]
+    rate = round(errors / words * 100, 2) if words and words >= min_words else None
+    return {"words": words, "errors": errors, "per_100_words": rate}
+
+
+def lesson_progress(
+    lessons: Sequence[tuple[LessonSession, Sequence[DrillAttempt]]],
+    errors: Sequence[ErrorRecord],
+    fluency: Sequence[tuple[Session, FluencyRecord]],
+    min_words: int,
+) -> list[dict[str, Any]]:
+    """Per skill taught, in the order of its first lesson: the drills right on the first
+    try in each lesson, and its mistakes per 100 words in the other calls (free talk and
+    roleplay) before and after the first lesson. Only spoken answers count: typed ones
+    have no word count. A lesson that ended before any drill doesn't count."""
+    taught: dict[str, list[dict[str, Any]]] = {}
+    first_lesson: dict[str, LessonSession] = {}
+    for lesson, attempts in lessons:
+        firsts: dict[str, list[bool]] = defaultdict(list)
+        for a in attempts:
+            if a.attempt_n == 1:
+                firsts[a.skill].append(a.result == "correct")
+        for skill, results in firsts.items():
+            first_lesson.setdefault(skill, lesson)
+            taught.setdefault(skill, []).append(
+                {
+                    "session_id": lesson.session_id,
+                    "date": lesson.created_at.isoformat(),
+                    "right": sum(results),
+                    "drills": len(results),
+                }
+            )
+    calls = [(s, f) for s, f in fluency if s.mode != "lesson" and f.words > 0]
+    rows = []
+    for skill, done in taught.items():
+        start = first_lesson[skill].created_at
+        error_turns = Counter(e.turn_id for e in errors if e.skill == skill)
+        before = [f for s, f in calls if s.started_at < start]
+        after = [f for s, f in calls if s.started_at >= start]
+        rows.append(
+            {
+                "skill": skill,
+                "lessons": done,
+                "before": _error_rate(before, error_turns, min_words),
+                "after": _error_rate(after, error_turns, min_words),
+            }
+        )
+    return rows

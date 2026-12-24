@@ -18,11 +18,14 @@ export interface SkillView {
   /** Score after each observation, oldest first (the last ones only). */
   trend: number[]
   recent_errors: RecentError[]
+  /** When its next lesson is due; null if no lesson taught it (missing from servers before
+   * v2 phase 4b). */
+  review?: { box: number; next_due: string } | null
 }
 
 /** A call's mode, and its roleplay scene (missing from servers before v2 phase 3). */
 export interface CallModeInfo {
-  mode?: 'free' | 'roleplay'
+  mode?: 'free' | 'roleplay' | 'lesson'
   scene?: string | null
   /** A roleplay's level (A2…C1). */
   level?: string | null
@@ -46,6 +49,8 @@ export interface ProfileData {
   min_observations: number
   fluency: FluencyCall[]
   answers_analyzed: number
+  /** How many boxes the spaced review has. */
+  review_boxes?: number
 }
 
 export interface LatencyStat {
@@ -91,6 +96,23 @@ export interface LlmUsage {
   cost_usd: number
 }
 
+/** Mistakes of a skill in some calls. */
+export interface ErrorRate {
+  words: number
+  errors: number
+  /** Null when there are too few words to tell. */
+  per_100_words: number | null
+}
+
+/** A skill taught in lessons: first tries, and mistakes in the other calls. */
+export interface LessonSkill {
+  skill: string
+  /** Oldest first. */
+  lessons: { session_id: string; date: string; right: number; drills: number }[]
+  before: ErrorRate
+  after: ErrorRate
+}
+
 export interface MetricsData {
   sessions: number
   turns: number
@@ -98,6 +120,8 @@ export interface MetricsData {
   per_session: SessionMetrics[]
   /** Missing from servers before v2. */
   by_origin?: OriginLatency[]
+  /** Every lesson, whatever the filters (missing from servers before v2 phase 4b). */
+  lessons?: { min_words: number; skills: LessonSkill[] }
   llm: LlmUsage[]
   budget: { spent_usd: number; limit_usd: number }
 }

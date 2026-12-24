@@ -1,7 +1,8 @@
 import { useState } from 'react'
 
-import { parseMetrics, useJson, type MetricsData } from './api'
-import { formatDate, formatMs, formatUsd } from './format'
+import { skillLabel } from '../analysis/skills'
+import { parseMetrics, useJson, type LessonSkill, type MetricsData } from './api'
+import { formatDate, formatMs, formatNumber, formatUsd } from './format'
 import { PageHeader, TAB_BAR_ROOM } from './NavLinks'
 import { CallMode, DataTable, LoadState, Stat, type TableRow } from './parts'
 
@@ -12,6 +13,7 @@ const MODES = [
   { mode: '', label: 'All' },
   { mode: 'free', label: 'Free talk' },
   { mode: 'roleplay', label: 'Roleplay' },
+  { mode: 'lesson', label: 'Lesson' },
 ] as const
 type ModeFilter = (typeof MODES)[number]['mode']
 
@@ -45,6 +47,8 @@ const PURPOSE_LABEL: Record<string, string> = {
   analyzer: 'Error analysis',
   history_summary: 'Memory summary',
   goals: 'Roleplay goals',
+  lesson_plan: 'Lesson plan',
+  drill_eval: 'Exercise grading',
 }
 
 /** /metrics: latency percentiles and LLM usage over the last calls. */
@@ -93,7 +97,7 @@ export function MetricsPage() {
         ))}
       </div>
       {metrics.status === 'ready' ? (
-        <MetricsView metrics={metrics.data} />
+        <MetricsView metrics={metrics.data} mode={mode} />
       ) : (
         <LoadState loaded={metrics} />
       )}
@@ -101,12 +105,16 @@ export function MetricsPage() {
   )
 }
 
-export function MetricsView({ metrics }: { metrics: MetricsData }) {
+export function MetricsView({ metrics, mode = '' }: { metrics: MetricsData; mode?: ModeFilter }) {
+  const lessons = mode === '' || mode === 'lesson' ? metrics.lessons : undefined
   if (metrics.sessions === 0) {
     return (
-      <p className="card appear p-6 text-muted">
-        No measured calls yet. Latency is recorded on every answer from Aria.
-      </p>
+      <div className="appear flex flex-col gap-8">
+        <p className="card p-6 text-muted">
+          No measured calls yet. Latency is recorded on every answer from Aria.
+        </p>
+        {lessons && lessons.skills.length > 0 && <LessonsTable lessons={lessons} />}
+      </div>
     )
   }
   const { budget } = metrics
@@ -120,6 +128,10 @@ export function MetricsView({ metrics }: { metrics: MetricsData }) {
           value={`${formatUsd(budget.spent_usd)} of ${formatUsd(budget.limit_usd)}`}
         />
       </dl>
+
+      {lessons && (lessons.skills.length > 0 || mode === 'lesson') && (
+        <LessonsTable lessons={lessons} />
+      )}
 
       <Table
         title="Latency per stage"
@@ -198,6 +210,49 @@ export function MetricsView({ metrics }: { metrics: MetricsData }) {
         }))}
       />
     </div>
+  )
+}
+
+const LESSONS_SHOWN = 6
+
+/** "50% → 75%": right on the first try, one value per lesson (the last ones). */
+function firstTries(skill: LessonSkill): string {
+  const shown = skill.lessons
+    .slice(-LESSONS_SHOWN)
+    .map((l) => `${String(Math.round((l.right / l.drills) * 100))}%`)
+  return (skill.lessons.length > LESSONS_SHOWN ? '… ' : '') + shown.join(' → ')
+}
+
+function rate(value: number | null): string {
+  return value === null ? 'Not enough calls yet' : formatNumber(value, 2)
+}
+
+function LessonsTable({ lessons }: { lessons: NonNullable<MetricsData['lessons']> }) {
+  if (lessons.skills.length === 0) {
+    return (
+      <section aria-labelledby="table-lessons">
+        <h2 id="table-lessons" className="heading text-xl">
+          Lessons
+        </h2>
+        <p className="text-sm text-muted">No lesson with exercises yet.</p>
+      </section>
+    )
+  }
+  return (
+    <Table
+      title="Lessons"
+      note={`All your lessons. First try: exercises right on the first try, lesson by lesson. Mistakes: how many of that skill you made per 100 words in free talk and roleplay, before and after its first lesson; each side needs ${String(lessons.min_words)} words.`}
+      head={['Skill', 'First try', 'Mistakes before', 'Mistakes after']}
+      rows={lessons.skills.map((s) => ({
+        key: s.skill,
+        cells: [
+          skillLabel(s.skill),
+          firstTries(s),
+          rate(s.before.per_100_words),
+          rate(s.after.per_100_words),
+        ],
+      }))}
+    />
   )
 }
 

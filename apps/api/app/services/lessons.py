@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.emotions import Emotion
 from app.models import ErrorRecord, LessonSession, SkillReview, SkillState
@@ -506,6 +506,17 @@ class DrillEval(BaseModel):
     feedback_es: str = Field(default="", max_length=400)
 
 
+# What the model must send: a grade with its feedback. Now and then it closes the
+# sentence early ("You used ") and leaves the rest empty: LLMClient asks again. (Not a
+# docstring: that would go to the model with the schema.)
+class DrillReply(DrillEval):
+    @model_validator(mode="after")
+    def _has_feedback(self) -> "DrillReply":
+        if self.result != "not_an_attempt" and not self.feedback_es.strip():
+            raise ValueError("feedback_en must be complete and feedback_es can't be empty")
+        return self
+
+
 class DrillEvaluator:
     """Grades one spoken answer to a drill (JSON validated with Pydantic)."""
 
@@ -548,7 +559,7 @@ class DrillEvaluator:
                 {"role": "system", "content": system},
                 {"role": "user", "content": f'Learner\'s answer: "{answer}"'},
             ],
-            DrillEval,
+            DrillReply,
             ctx,
         )
 

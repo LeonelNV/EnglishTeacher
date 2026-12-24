@@ -5,7 +5,14 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from typing import Any
 
-from app.models import ErrorRecord, FluencyRecord, Session, SkillObservation, SkillState
+from app.models import (
+    ErrorRecord,
+    FluencyRecord,
+    Session,
+    SkillObservation,
+    SkillReview,
+    SkillState,
+)
 from app.services.scenarios import call_mode
 from app.services.scoring import MIN_OBSERVATIONS_FOR_PROFILE
 from app.services.skills import AREAS
@@ -113,9 +120,12 @@ def profile_view(
     observations: Sequence[SkillObservation],
     errors: Sequence[ErrorRecord],
     fluency: Sequence[tuple[Session, FluencyRecord]],
+    reviews: Sequence[SkillReview] = (),
 ) -> dict[str, Any]:
-    """`/api/profile` payload: every skill with its score, trend and recent errors,
-    the skills the tutor focuses on, and fluency per call. Rows oldest first."""
+    """`/api/profile` payload: every skill with its score, trend, recent errors and
+    next review (if a lesson taught it), the skills the tutor focuses on, and fluency
+    per call. Rows oldest first."""
+    review_of = {r.skill: {"box": r.box, "next_due": r.next_due.isoformat()} for r in reviews}
     trend: dict[str, list[float]] = defaultdict(list)
     for o in observations:
         trend[o.skill].append(round(o.score_after, 3))
@@ -141,6 +151,7 @@ def profile_view(
             "n_observations": s.n_observations,
             "trend": trend[s.skill][-TREND_POINTS:],
             "recent_errors": recent[s.skill],
+            "review": review_of.get(s.skill),
         }
         for s in ordered
     ]

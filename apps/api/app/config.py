@@ -114,6 +114,10 @@ class Settings(BaseSettings):
     # of drills right on the first try that moves a skill up a box.
     lesson_review_days: list[int] = [1, 3, 7, 14, 30]
     lesson_pass_ratio: float = 0.8
+    # /metrics compares a skill's mistakes per 100 words before and after its first
+    # lesson only with at least this many spoken words on each side. One skill's mistakes
+    # are rare (about 1 in 1000 words): with fewer words, "none after" means nothing.
+    lesson_metrics_min_words: int = 1000
 
     # Infra
     database_url: str = "sqlite:///./data/tutor.db"

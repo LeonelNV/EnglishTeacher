@@ -15,6 +15,7 @@ export const PROFILE: ProfileData = {
           explanation_es: 'En inglés, los adjetivos van antes del sustantivo.',
         },
       ],
+      review: { box: 2, next_due: '2026-12-01T12:00:00+00:00' },
     },
     {
       skill: 'past_simple',
@@ -48,6 +49,7 @@ export const PROFILE: ProfileData = {
     },
   ],
   answers_analyzed: 8,
+  review_boxes: 5,
 }
 
 export const METRICS: MetricsData = {
@@ -85,6 +87,20 @@ export const METRICS: MetricsData = {
       rtt_p50: 84.2,
     },
   ],
+  lessons: {
+    min_words: 300,
+    skills: [
+      {
+        skill: 'word_order',
+        lessons: [
+          { session_id: 'l1', date: '2026-12-11T04:00:00+00:00', right: 2, drills: 4 },
+          { session_id: 'l2', date: '2026-12-14T04:00:00+00:00', right: 3, drills: 4 },
+        ],
+        before: { words: 400, errors: 5, per_100_words: 1.25 },
+        after: { words: 90, errors: 0, per_100_words: null },
+      },
+    ],
+  },
   llm: [
     {
       purpose: 'tutor',

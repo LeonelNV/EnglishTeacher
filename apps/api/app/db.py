@@ -1,5 +1,6 @@
 """Engine setup and a small repository. Calls are synchronous (SQLite, a few ms)."""
 
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -398,6 +399,28 @@ class Store:
         with self._db() as db:
             query = select(DrillAttempt).where(DrillAttempt.lesson_id == lesson_id)
             return list(db.exec(query.order_by(col(DrillAttempt.id))))
+
+    def user_lessons(self, user_id: str) -> list[tuple[LessonSession, list[DrillAttempt]]]:
+        """Lessons of real calls (test sessions left out) with their graded answers,
+        oldest first."""
+        with self._db() as db:
+            query = (
+                select(LessonSession)
+                .join(Session, col(Session.id) == col(LessonSession.session_id))
+                .where(Session.user_id == user_id, col(Session.is_test).is_(False))
+                .order_by(col(LessonSession.id))
+            )
+            lessons = list(db.exec(query))
+            ids = [lesson.id for lesson in lessons]
+            attempts = db.exec(
+                select(DrillAttempt)
+                .where(col(DrillAttempt.lesson_id).in_(ids))
+                .order_by(col(DrillAttempt.id))
+            )
+            by_lesson: dict[int, list[DrillAttempt]] = defaultdict(list)
+            for attempt in attempts:
+                by_lesson[attempt.lesson_id].append(attempt)
+            return [(lesson, by_lesson[lesson.id or 0]) for lesson in lessons]
 
     def skill_reviews(self, user_id: str) -> list[SkillReview]:
         with self._db() as db:
