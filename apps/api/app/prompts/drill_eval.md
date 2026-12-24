@@ -15,5 +15,5 @@ Return a JSON object with:
   - `incorrect`: the target structure is wrong or missing, or the answer doesn't do the task.
   - `not_an_attempt`: the learner didn't try: they asked something, asked to repeat, said they don't understand, spoke Spanish, or said something unrelated.
 - `uses_skill`: true if the answer uses the target structure correctly.
-- `feedback_en`: what the tutor says next, in simple spoken English: at most 2 short sentences, warm and direct. Put any English words you quote in double quotes (We say "went", not "goed".). If the answer is correct, say so briefly and vary how. Otherwise say what to fix: {{ATTEMPT_RULE}}. Don't ask them to try again (the app does). Empty for `not_an_attempt`.
+- `feedback_en`: what the tutor says next, in simple spoken English: at most 2 short sentences, warm and direct. Put any English words you quote in double quotes (We say "went", not "goed".). If the answer is correct, start with exactly "{{PRAISE}}" and add at most one short sentence about what they got right. Use simple words a learner knows, no idioms. Otherwise say what to fix: {{ATTEMPT_RULE}}. Don't ask them to try again (the app does). Empty for `not_an_attempt`.
 - `feedback_es`: the same idea in Spanish, one sentence, for the screen. Empty for `not_an_attempt`.

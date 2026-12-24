@@ -956,7 +956,9 @@ class ConversationSession:
             ctx = CallContext(session_id=self.session_id, turn_idx=reply.idx)
             level = levels()[FREE_TALK_LEVEL]
             try:
-                graded = await self._evaluator.evaluate(drill, answer, lesson.attempt, level, ctx)
+                graded = await self._evaluator.evaluate(
+                    drill, answer, lesson.attempt, level, ctx, praise=lesson.next_praise()
+                )
             except Exception as exc:  # LLMError, BudgetExceeded...
                 log.warning("drill evaluation failed", extra={"error": str(exc)})
         # Graded (or given up on): a later answer is a new one. A reply cancelled while

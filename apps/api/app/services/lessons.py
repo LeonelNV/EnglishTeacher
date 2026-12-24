@@ -17,6 +17,7 @@ like the skill score (scoring.py).
 
 import json
 import logging
+import random
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -40,6 +41,7 @@ from app.services.skills import area_of
 log = logging.getLogger(__name__)
 
 LESSON_SKILLS_FILE = Path(__file__).resolve().parent.parent / "lesson_skills.yaml"
+PRAISE_FILE = Path(__file__).resolve().parent.parent / "lesson_praise.yaml"
 # Real errors shown per skill (explanation and rule card).
 EXAMPLES_PER_SKILL = 3
 # Answers in a row that don't try the drill (questions, "can you repeat?") before it
@@ -133,6 +135,20 @@ def load_starter(path: Path = LESSON_SKILLS_FILE) -> dict[str, StarterSkill]:
 @cache
 def starter_skills() -> dict[str, StarterSkill]:
     return load_starter()
+
+
+def load_praise(path: Path = PRAISE_FILE) -> list[str]:
+    """What Aria says when an answer is right (app/lesson_praise.yaml)."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    phrases = [str(p).strip() for p in raw["praise"] if str(p).strip()]
+    if len(set(phrases)) < 2:
+        raise ValueError(f"{path.name}: at least two different phrases are needed")
+    return list(dict.fromkeys(phrases))
+
+
+@cache
+def praise_phrases() -> tuple[str, ...]:
+    return tuple(load_praise())
 
 
 # --- skill choice ------------------------------------------------------------------
@@ -503,8 +519,11 @@ class DrillEvaluator:
         attempt: int,
         level: LevelSettings,
         ctx: CallContext | None = None,
+        praise: str = "Correct!",
     ) -> DrillEval:
-        """Raises LLMError on failure. An empty answer is no attempt (no LLM call)."""
+        """Raises LLMError on failure. An empty answer is no attempt (no LLM call).
+        `praise`: how the feedback starts if the answer is right (each call is on its
+        own, so the model can't vary it: the lesson does)."""
         if not answer.strip():
             return DrillEval(result="not_an_attempt")
         last = attempt >= 2
@@ -517,6 +536,7 @@ class DrillEvaluator:
             SHOWN=drill.shown,
             EXPECTED=drill.expected,
             ATTEMPT="2" if last else "1",
+            PRAISE=praise,
             ATTEMPT_RULE=(
                 "this was the last try, so say the right answer"
                 if last
@@ -603,6 +623,14 @@ class Lesson:
     @property
     def label(self) -> str:
         return " and ".join(_label(s) for s in self.skills)
+
+    def next_praise(self, phrases: Sequence[str] | None = None) -> str:
+        """How Aria says "right" next: the lesson's own order of the phrases (the same
+        after a resume), one per right answer so far, none repeated until all were used."""
+        order = list(praise_phrases() if phrases is None else phrases)
+        random.Random(int(self.started_at.timestamp())).shuffle(order)
+        right = sum(a.result == "correct" for a in self.attempts)
+        return order[right % len(order)]
 
     @property
     def answers_are_drills(self) -> bool:

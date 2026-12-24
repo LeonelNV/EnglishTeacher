@@ -22,6 +22,7 @@ from app.services.lessons import (
     WARMUP_OVER_NOTE,
     WRAP_UP_NOTE,
     Ask,
+    Attempt,
     DrillEval,
     DrillEvaluator,
     Example,
@@ -34,8 +35,10 @@ from app.services.lessons import (
     fit_plan,
     lesson_examples,
     lesson_passed,
+    load_praise,
     load_starter,
     next_review,
+    praise_phrases,
     starter_skills,
     teachable,
 )
@@ -467,15 +470,36 @@ async def test_the_evaluator_gets_the_drill_and_the_attempt() -> None:
     evaluator = DrillEvaluator(client)
     plan_drill = LessonPlan.model_validate(plan_dict()).drills[0]
     level = levels()["B1"]
-    result = await evaluator.evaluate(plan_drill, "It depends on", 2, level)
+    result = await evaluator.evaluate(plan_drill, "It depends on", 2, level, praise="Exactly!")
     assert result.result == "correct"
     system, user = provider.calls[0]
+    assert 'start with exactly "Exactly!"' in system["content"]
     assert "This is attempt 2 of 2" in system["content"]
     assert "say the right answer" in system["content"]
     assert user["content"] == 'Learner\'s answer: "It depends on"'
     # Nothing said: no attempt, and no model call.
     assert (await evaluator.evaluate(plan_drill, "  ", 1, level)).result == "not_an_attempt"
     assert len(provider.calls) == 1
+
+
+def test_praise_is_simple_and_varied() -> None:
+    phrases = load_praise()
+    assert "Exactly!" in phrases and "That's right!" in phrases
+    assert not any("spot on" in p.lower() for p in phrases)  # an idiom: not for learners
+    assert len(phrases) >= 4
+
+
+def test_each_right_answer_gets_a_new_praise_until_all_were_used() -> None:
+    lsn = lesson()
+    said = []
+    for n in range(len(praise_phrases())):
+        said.append(lsn.next_praise())
+        lsn.attempts.append(Attempt(n + 1, 1, "prepositions", "x", "correct", ""))
+    assert sorted(said) == sorted(praise_phrases())  # no repeats
+    lsn.attempts.append(Attempt(99, 1, "prepositions", "x", "incorrect", ""))
+    assert lsn.next_praise() == said[0]  # a wrong answer doesn't move it; then it starts over
+    # Same lesson (a resume): same order.
+    assert lesson().next_praise() == said[0]
 
 
 # --- over the WebSocket ------------------------------------------------------------
