@@ -1,11 +1,14 @@
 # EnglishTeacher
 
-A voice English tutor with a 2D avatar. You talk to Aria in English as if on a phone call. She answers in near real time and her expression changes with what she says. In the background, an analyzer spots grammar, vocabulary and fluency mistakes, explains them, and keeps a skill profile that steers the next conversations.
+A voice English tutor with a 2D avatar, on your computer or your phone. You talk to Aria in English as if on a phone call: free talk, a roleplay scene, or a lesson built from your own mistakes. She answers in near real time and her expression changes with what she says. In the background, an analyzer spots grammar, vocabulary and fluency mistakes, explains them in Spanish, and keeps a skill profile that steers the next conversations.
 
-<p align="center">
-  <img src="docs/media/call-demo.webp" width="640" alt="A call with Aria: she listens, thinks and answers, and corrections appear under the learner's messages">
-</p>
-<p align="center"><sub>A demo call at 2× speed (no sound). The learner's voice is synthetic and every sentence in it is invented.</sub></p>
+| Roleplay: order at a coffee shop | Lesson: your own mistakes, explained and practiced |
+|:---:|:---:|
+| <img src="docs/media/phone-roleplay.webp" width="280" alt="A roleplay on a phone: goals get checked off as the learner orders a coffee, and the scene is marked complete"> | <img src="docs/media/phone-lesson.webp" width="280" alt="A lesson on a phone: the rule card lights up each example as Aria explains it, then the learner fixes a sentence and gets it right"> |
+
+<p align="center"><sub>Demo calls on an emulated iPhone, at 2× speed (no sound). The learner's voice is synthetic, and the learner and all their mistakes are invented.</sub></p>
+
+**New in v2:** the [phone app](#using-it-from-your-phone) over a private HTTPS address, with calls that survive a locked screen or a lost connection; [roleplay](#features) with 8 scenes at 4 levels; [lessons](#features) with spoken exercises and spaced review; and [measurements](#results) of all of it.
 
 ## Features
 
@@ -15,12 +18,12 @@ A voice English tutor with a 2D avatar. You talk to Aria in English as if on a p
 - **Roleplay.** Eight real-life scenes (a restaurant, airport check-in, a pharmacy, an IT job interview…), each with goals to reach, at the level you pick (A2 to C1): higher levels bring more and harder goals, and Aria talks and pushes back accordingly. Aria plays her role without stepping out of it, brings in a complication halfway through and closes the scene once every goal is met. A goal checklist fills in as you talk; if you get stuck, a hint shows a useful phrase with its Spanish translation.
 - **Lessons from your own mistakes.** Aria picks the skill you most need: one due for review, or your weakest. After a 3-minute warm-up chat she explains it with errors you really made in earlier calls (and a rule card in Spanish), then gives you 4 spoken exercises: change a sentence, answer a question, fix a mistake. Each answer is graded on the spot, with a second try when it's wrong. The example or sentence Aria is quoting lights up on screen, and *Repeat* says the exercise again. A skill you pass comes back after 1, 3, 7, 14 and 30 days; a mistake with it in any call brings it back tomorrow.
 - **A learning profile.** A score per skill (verb tenses, prepositions, word order…) moves up or down with every answer. Aria gets your weakest skills at the start of each call and works them into the conversation.
-- **Measured, not guessed.** Latency for every stage of every turn, LLM cost per call with a hard spending cap, and evaluation sets for the analyzer and the roleplay scenes.
+- **Measured, not guessed.** Latency for every stage of every turn, LLM cost per call with a hard spending cap, and evaluation sets for the analyzer, the roleplay scenes and the exercise grader.
 - **Swappable LLM providers.** Gemini or any OpenAI-compatible API, Ollama (local), Amazon Bedrock, or Claude. The tutor and the analyzer are configured separately.
 
-| Call summary | Learning profile | Metrics | On a phone |
+| Lesson summary | Learning profile | Metrics | Corrections on a phone |
 |---|---|---|---|
-| <img src="docs/media/summary.png" width="220" alt="Call summary with stats and three focus areas"> | <img src="docs/media/profile.png" width="220" alt="Skill scores with trends"> | <img src="docs/media/metrics.png" width="220" alt="Latency per stage and LLM cost"> | <img src="docs/media/phone-call.png" width="150" alt="The call on a phone: the transcript sheet with a correction, and the call buttons at the bottom"> |
+| <img src="docs/media/summary.png" width="150" alt="Summary of a lesson: exercises right on the first try, the new score and the next review"> | <img src="docs/media/profile.png" width="220" alt="Skill scores with trends and the next review"> | <img src="docs/media/metrics.png" width="220" alt="Lesson progress and latency per stage"> | <img src="docs/media/phone-call.png" width="150" alt="The call on a phone: the transcript sheet with a correction, and the call buttons at the bottom"> |
 
 ## Architecture
 
@@ -66,6 +69,17 @@ Measured on a GTX 1660 Super (6 GB) with Gemini 3.5 Flash-Lite. Every phase's me
 
 The browser timer starts when the VAD decides your turn is over, which takes 900 ms of silence. So from the moment you stop talking, Aria answers in about 2.3 s.
 
+**Latency by where you call from**, from the end of your turn to Aria's first sound, in the browser:
+
+| From | Kind of call | Answers | p50 | p95 | Network round trip |
+|---|---|---|---|---|---|
+| This PC (demo calls) | Roleplay | 10 | 1646 ms | 1741 ms | 2 ms |
+| Tailscale (real calls) | Free talk and roleplay | 42 | 1788 ms | 2809 ms | 42 ms |
+| This PC (demo call) | Lesson | 6 | 2594 ms | 2706 ms | 2 ms |
+| Tailscale (real calls) | Lesson | 60 | 2326 ms | 3150 ms | 50 ms |
+
+Calling through Tailscale adds little: most of the wait is speech recognition and the LLM. Real answers are also longer and less clear than the demo ones, so they sometimes need the second speech pass. Lessons take longer because each answer goes through the larger, more literal speech model before it is graded.
+
 **Analyzer quality** on a hand-labeled set of 47 learner answers (41 mistakes, 17 answers without mistakes), mostly from real calls ([eval set](apps/api/eval/analyzer_cases.yaml), [script](apps/api/scripts/compare_providers.py)):
 
 | Analyzer | Precision | Recall | Right skill | Invented corrections | p50 | Cost per 10-min call |
@@ -96,7 +110,17 @@ The 32 runs cost $0.17.
 | Tuned | 35 × 3 | 98.1% | 1 of 42 | 0 of 63 |
 | Tuned, on 18 new cases never used for tuning | 18 × 3 | 98.1% | 0 of 24 | 0 of 30 |
 
-Grading an answer costs about $0.0004.
+Grading an answer costs about $0.0004. This measures the grader on text. In a real lesson, speech recognition comes first and can hide a small mistake: in a demo call, a synthetic voice said "It depends of the traffic", it was transcribed as "depends on", and the answer was graded as correct.
+
+**Do the lessons help?** First results from one learner's real lessons: exercises right on the first try.
+
+| Skill | First lesson | Second lesson |
+|---|---|---|
+| Collocations | 2 of 4 | 4 of 4 |
+| Articles | 2 of 4 | – |
+| Countable and uncountable | 1 of 2 (ended early) | – |
+
+That is too little to draw a conclusion. The better test is whether the mistakes go down in normal calls, and `/metrics` tracks it: mistakes of a skill per 100 words before and after its first lesson. It shows a number only with 1,000 spoken words on each side, and there aren't enough after the lessons yet.
 
 **Cost.** A one-minute demo call (4 answers) costs about $0.004 with Gemini: the tutor, the analyzer and the history summary. A whole lesson (plan, 4 graded exercises, the warm-up chat) costs about $0.005. Paid calls stop at a spending cap (`LLM_BUDGET_USD`, $5 by default).
 
@@ -281,7 +305,7 @@ The [v2 plan](PLAN_V2.md) (in Spanish) adds call modes and the phone app:
 - [x] **3c. Roleplay levels:** A2, B1, B2 and C1 for every scene (3 to 6 goals), Aria's language, pace and hints by level.
 - [x] **4a. Lessons:** a skill picked from your profile, warm-up, explanation with your own mistakes, 4 spoken exercises graded on the spot, spaced review.
 - [x] **4b. Lesson evaluation:** a labeled set of exercise answers, the grader's accuracy, lesson progress in `/metrics` and review dates in the profile.
-- [ ] **5. Polish and release.**
+- [x] **5. Polish and release:** this README, demo recordings, latency by origin, first lesson results, a fresh-clone check and a privacy review.
 
 ## License
 

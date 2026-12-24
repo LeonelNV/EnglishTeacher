@@ -1,6 +1,6 @@
 [project]
 name = "english-tutor-api"
-version = "0.1.0"
+version = "2.0.0"
 description = "Backend for the voice English tutor: WebSocket session, STT, LLM, TTS and learning profile."
 requires-python = ">=3.11,<3.12"
 dependencies = [

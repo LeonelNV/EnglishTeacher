@@ -42,7 +42,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         _in_background(_warm_up_llms(app.state.container))
         yield
 
-    app = FastAPI(title="English Tutor API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="English Tutor API", version="2.0.0", lifespan=lifespan)
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:

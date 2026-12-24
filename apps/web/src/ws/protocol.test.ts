@@ -88,7 +88,7 @@ describe('appOrigin', () => {
     expect(appOrigin('172.20.3.1')).toBe('lan')
     expect(appOrigin('172.40.3.1')).toBe('other')
     expect(appOrigin('my-pc.local')).toBe('lan')
-    expect(appOrigin('Desktop-1.tail915184.TS.NET')).toBe('tailnet')
+    expect(appOrigin('My-PC.tail0000.TS.NET')).toBe('tailnet')
     expect(appOrigin('tutor.example')).toBe('other')
   })
 })
