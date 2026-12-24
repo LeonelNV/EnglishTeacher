@@ -66,10 +66,18 @@ class Settings(BaseSettings):
     whisper_model: str = "small.en"
     whisper_device: Literal["cuda", "cpu"] = "cuda"
     whisper_compute_type: str = "int8"
-    tts_provider: Literal["kokoro", "none"] = "kokoro"
+    # "google": Google Cloud (Chirp 3: HD), with Kokoro as the backup voice.
+    tts_provider: Literal["kokoro", "google", "none"] = "kokoro"
     tts_voice: str = "af_heart"
     tts_speed: float = 1.0
     tts_device: Literal["cuda", "cpu"] = "cuda"
+    google_tts_api_key: str = ""
+    google_tts_voice: str = "en-US-Chirp3-HD-Leda"
+    # A sentence that takes longer than this is spoken by Kokoro instead.
+    google_tts_timeout_s: float = 3.0
+    # Characters per month (UTC) before Kokoro takes over. The free tier is 1 million;
+    # the margin covers other uses of the key and Google's month starting hours later.
+    google_tts_monthly_chars: int = 900_000
     # Give Whisper what was said just before (Aria's last words, the learner's earlier
     # fragments of the same answer) to help with names and topic words. Off until
     # scripts/stt_eval.py shows it helps: a prompt can also make Whisper invent words.

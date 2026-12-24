@@ -735,3 +735,41 @@ Las reales son las posteriores a la segunda opinión del STT (16 de diciembre). 
 **Un límite que mostró el demo:** el aprendiz sintético dijo "It depends of the traffic" y `large-v3-turbo` escribió "depends on", así que el ejercicio salió bien. El 98.1 % de la fase 4b mide al evaluador con texto; en una llamada, la transcripción todavía puede corregir una palabra corta.
 
 **Costo:** el demo gastó $0.016, en la base de la copia (fuera del registro de la app).
+
+## La voz de Aria (después de la v2.0.0)
+
+**Qué se hizo:** al terminar el proyecto se revisaron las opciones de voz, como se había acordado. Aria puede hablar con *Leda*, una voz Chirp 3 HD de Google Cloud, y Kokoro queda como respaldo. Kokoro sigue siendo la voz predeterminada del repo, porque no necesita cuenta.
+
+**Cómo se eligió.** El aprendiz escuchó 8 voces sin ver los nombres, con las mismas 5 frases inventadas y al mismo volumen. De las de Gemini le gustó *Leda*, y de las de Kokoro, la que ya tenía. Después comparó la Leda de Gemini, la de Chirp y la voz actual, y eligió la de Chirp.
+
+| Opción | Espera por oración | Límite | Costo desde enero de 2027 |
+|---|---|---|---|
+| Kokoro `af_heart` (local) | ~0.13 s | Ninguno | $0 |
+| Gemini 3.8 Flash-Lite TTS | ~1.1 s | 10 peticiones por minuto | $12 por millón de tokens de audio |
+| Gemini 3.8 Flash TTS | ~1.4 s | 10 peticiones por minuto | $18 por millón de tokens de audio |
+| **Chirp 3 HD** | ~0.75 s; ~0.55 s con la conexión abierta | 30 peticiones seguidas sin rechazos | Gratis hasta 1 millón de caracteres al mes; luego $30 por millón |
+
+- *Gemini se descartó por el límite.* En 10 llamadas reales, Aria pasó de 10 oraciones por minuto en 7 de 78 minutos, repartidos en 5 llamadas. Además, en el foro de Google reportan un tope de unas 100 peticiones al día.
+- *OpenAI se descartó* porque apaga sus modelos de voz el 6 de enero de 2027, y el reemplazo está hecho para conversar, no para leer un texto. *Anthropic* no ofrece voz en su API.
+- *Se pensó en un switch* para cambiar de voz desde `/metrics`. Con Chirp ya no hace falta: el límite que lo motivaba no existe.
+
+**Latencia** (`voice_bench --pace`, 10 turnos con cada voz, la misma noche):
+
+| Voz | TTS, primer audio p50 / p95 | Fin del turno → primer audio p50 / p95 |
+|---|---|---|
+| Kokoro | 141 / 176 ms | 1906 / 2219 ms |
+| Leda (Chirp 3 HD) | 565 / 738 ms | 2338 / 2900 ms |
+
+Leda suma unos 0.42 s a cada respuesta. El LLM también varió entre las dos corridas (p95 de la primera oración: 1184 y 1326 ms), así que no toda la diferencia del p95 es la voz.
+
+**Decisiones:**
+
+- *Varias oraciones a la vez.* Cada una se empieza a sintetizar en cuanto está el texto. En una llamada de prueba con respuestas de 2, 6 y 3 oraciones, no hubo huecos entre ellas.
+- *Respaldo.* Con una clave inválida y con un tiempo de espera imposible, Kokoro dijo la oración y siguió con la siguiente.
+- *Sin cobros.* La app cuenta los caracteres del mes y pasa a Kokoro a los 900,000. Una llamada típica usa unos 1,650.
+
+**Prueba del aprendiz en el iPhone** (5 llamadas). La voz le pareció perfecta. Reportó dos problemas:
+
+- *Frases pegadas, a veces.* Kokoro deja siempre unos 0.9 s de silencio entre dos oraciones; Chirp deja entre casi nada y 0.7 s, y cambia aunque el texto sea el mismo. Ahora se recorta y se pone una pausa fija de 0.5 s.
+- *Mensajes que no dijo,* al empezar dos de las llamadas. Era la voz de Aria que entraba por el micrófono: los 3 audios tienen un tono de 208 a 291 Hz (Leda: 229 Hz; el aprendiz: 107 a 133 Hz). Empezó siempre durante el saludo. La explicación más probable es que la cancelación de eco del iPhone todavía no se había ajustado. Ahora el micrófono se ignora hasta que termina el saludo. A cambio, no se puede interrumpir el saludo.
+- *Se quitó el botón Repeat* de los ejercicios: al aprendiz le estorbaba y prefiere pedirlo con la voz. Antes, pedirlo dos veces en el mismo ejercicio contaba como error y la lección avanzaba. Ahora Aria lo repite completo las veces que haga falta.

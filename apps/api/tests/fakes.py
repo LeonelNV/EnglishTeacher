@@ -160,6 +160,8 @@ class FakeTTS:
     """Two bytes of "audio" per character, so frames are easy to check."""
 
     name = "fake-tts"
+    voice = "fake"
+    parallel = False
     sample_rate = TTS_SAMPLE_RATE
 
     def __init__(self, delay: float = 0.0, fail_on: str | None = None) -> None:

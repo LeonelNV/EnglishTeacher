@@ -267,6 +267,7 @@ def test_metrics_cover_the_last_n_calls(client: TestClient, container: Container
     e2e = next(s for s in body["latency"] if s["name"] == "end_to_first_audio_ms")
     assert e2e["n"] == 4 and e2e["p50"] == 3500.0  # 2000, 3000, 4000, 6000
     assert body["llm"][0]["calls"] == 2
+    assert body["voices"] == [] and body["voice_chars"] is None
     assert set(body["budget"]) == {"spent_usd", "limit_usd"}
 
     everything = client.get("/api/metrics", params={"sessions": 0}).json()

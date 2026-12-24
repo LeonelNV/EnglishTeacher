@@ -93,6 +93,23 @@ class LLMCall(SQLModel, table=True):
     error: str | None = None
 
 
+class SpeechCall(SQLModel, table=True):
+    """Every sentence sent to a voice: which one, characters and time."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+    session_id: str | None = Field(default=None, index=True)
+    turn_idx: int | None = None
+    provider: str  # "kokoro" | "google"
+    voice: str
+    chars: int
+    total_ms: float
+    status: str  # "ok" | "error" | "cancelled"
+    error: str | None = None
+    # Why the backup voice spoke: "failed" | "cooldown" | "limit"; None: the main voice.
+    backup_reason: str | None = None
+
+
 class ErrorRecord(SQLModel, table=True):
     """One error the analyzer found in a learner answer (PLAN_V1.md, section 8).
 

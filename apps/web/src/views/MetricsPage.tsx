@@ -2,7 +2,7 @@ import { useState } from 'react'
 
 import { skillLabel } from '../analysis/skills'
 import { parseMetrics, useJson, type LessonSkill, type MetricsData } from './api'
-import { formatDate, formatMs, formatNumber, formatUsd } from './format'
+import { formatDate, formatMs, formatNumber, formatUsd, voiceName } from './format'
 import { PageHeader, TAB_BAR_ROOM } from './NavLinks'
 import { CallMode, DataTable, LoadState, Stat, type TableRow } from './parts'
 
@@ -193,6 +193,25 @@ export function MetricsView({ metrics, mode = '' }: { metrics: MetricsData; mode
         }))}
       />
 
+      {metrics.voices && metrics.voices.length > 0 && (
+        <Table
+          title="Voices"
+          note={voiceNote(metrics.voice_chars)}
+          head={['Voice', 'Sentences', 'p50', 'p95', 'Errors', 'As backup']}
+          rows={metrics.voices.map((v) => ({
+            key: `${v.provider}-${v.voice}`,
+            cells: [
+              voiceName(v.provider, v.voice),
+              v.sentences,
+              formatMs(v.p50_ms),
+              formatMs(v.p95_ms),
+              v.errors,
+              v.as_backup,
+            ],
+          }))}
+        />
+      )}
+
       <Table
         title="LLM calls"
         note="Calls made during these calls. Times count successful calls only."
@@ -211,6 +230,12 @@ export function MetricsView({ metrics, mode = '' }: { metrics: MetricsData; mode
       />
     </div>
   )
+}
+
+function voiceNote(chars: MetricsData['voice_chars']): string {
+  const note = 'Time to make the audio of each sentence.'
+  if (!chars) return note
+  return `${note} As backup: sentences the local voice spoke because the cloud one couldn't. Cloud voice this month: ${chars.month.toLocaleString('en-US')} of ${chars.limit.toLocaleString('en-US')} characters, then the local voice takes over.`
 }
 
 const LESSONS_SHOWN = 6

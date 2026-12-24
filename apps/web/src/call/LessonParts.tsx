@@ -291,9 +291,6 @@ export function DrillCard(props: {
   lesson: LessonUpdate
   /** The sentence Aria is saying: the drill lights up while she says it. */
   speaking?: string | null
-  /** "Repeat": only while nobody is talking. */
-  canRepeat?: boolean
-  onRepeat?: () => void
 }) {
   const { lesson, speaking = null } = props
   const drill = lesson.drill
@@ -327,23 +324,9 @@ export function DrillCard(props: {
           >
             {drill.shown}
           </p>
-          <div className="flex items-center justify-between gap-2">
-            {drill.attempt > 1 ? (
-              <p className="text-sm font-semibold text-primary">Second try: say it again</p>
-            ) : (
-              <span />
-            )}
-            {props.onRepeat && (
-              <button
-                type="button"
-                onClick={props.onRepeat}
-                disabled={!props.canRepeat}
-                className="btn btn-quiet px-4 text-sm"
-              >
-                Repeat
-              </button>
-            )}
-          </div>
+          {drill.attempt > 1 && (
+            <p className="text-sm font-semibold text-primary">Second try: say it again</p>
+          )}
         </>
       )}
       {last && (

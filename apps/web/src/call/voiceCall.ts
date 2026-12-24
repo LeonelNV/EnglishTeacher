@@ -23,6 +23,7 @@ import {
   type ServerMessage,
 } from '../ws/protocol'
 import { activeTutorTurn, type CallAction, type CallState, type PauseReason } from './callReducer'
+import { EchoGuard } from './echoGuard'
 import { reconnectDelay } from './reconnect'
 import { ScreenWakeLock } from './wakeLock'
 
@@ -83,6 +84,8 @@ export class VoiceCall {
    */
   private micStream: MediaStream | null = null
   private vad: VoiceInput | null = null
+  /** With a new microphone: ignores it until Aria's first reply was heard. */
+  private echoGuard: EchoGuard | null = null
   private micStarting = false
   /** The last request for the microphone failed: say so once the call is up. */
   private micDenied = false
@@ -112,6 +115,7 @@ export class VoiceCall {
     }
     this.player.onIdle = () => {
       dispatch({ type: 'audio.idle' })
+      this.echoGuard?.audioIdle()
     }
     document.addEventListener('visibilitychange', this.onVisibilityChange)
     window.addEventListener('online', this.onOnline)
@@ -138,13 +142,6 @@ export class VoiceCall {
       type: 'lesson.skip_warmup',
       ...(interrupted ? { turn_id: interrupted.turnId, played_idx: interrupted.playedIdx } : {}),
     })
-    this.dispatch({ type: 'lesson.skipping' })
-  }
-
-  /** Lesson: Aria says the current exercise again. */
-  repeatDrill(): void {
-    if (!this.live || !this.client) return
-    this.client.send({ type: 'lesson.repeat' })
     this.dispatch({ type: 'lesson.skipping' })
   }
 
@@ -381,10 +378,15 @@ export class VoiceCall {
           if (this.micStream) stopStream(this.micStream)
           this.micStream = null
         } else if (this.micStream && !this.vad && !this.micStarting) {
+          this.echoGuard?.cancel()
+          this.echoGuard = new EchoGuard(() => {
+            void this.listenAfresh()
+          })
           void this.startMicrophone(this.micStream)
         }
       }
     }
+    if (msg.type === 'tutor.turn_end') this.echoGuard?.replySent(this.player.playing)
     if (msg.type === 'lesson.update' && msg.phase === 'warmup') {
       // The countdown runs on this device's clock from when the update arrived.
       this.dispatch({
@@ -415,7 +417,7 @@ export class VoiceCall {
       const vad = await startVoiceInput(
         {
           onSpeechMaybe: () => {
-            if (this.live) this.player.duck()
+            if (this.live && !this.echoGuard?.active) this.player.duck()
           },
           onMisfire: () => {
             this.player.unduck()
@@ -449,10 +451,28 @@ export class VoiceCall {
   }
 
   /**
+   * The echo guard is over: forget what the VAD was hearing (it may be Aria's echo). If
+   * the learner is already talking, it notices again within a moment.
+   */
+  private async listenAfresh(): Promise<void> {
+    const vad = this.vad
+    if (!vad || this.muted) return
+    await vad.pause()
+    // Meanwhile the learner may have muted, or the call may have paused or ended.
+    if (this.vad === vad && !this.isMuted()) await vad.resume()
+  }
+
+  private isMuted(): boolean {
+    return this.muted
+  }
+
+  /**
    * Gives the microphone back (paused call or hang-up). "Continue call" asks for it
    * again from its tap, and a new VAD starts on the resumed session.
    */
   private async stopMicrophone(): Promise<void> {
+    this.echoGuard?.cancel()
+    this.echoGuard = null
     const vad = this.vad
     this.vad = null
     if (this.micStream) stopStream(this.micStream)
@@ -462,7 +482,7 @@ export class VoiceCall {
 
   private onSpeechStart(): void {
     // Reconnecting: what the learner says now can't be sent. Their next turn will be.
-    if (!this.live || !this.client) return
+    if (!this.live || !this.client || this.echoGuard?.active) return
     const interrupted = this.interruptPlayback()
     const msg: ClientMessage = interrupted
       ? {

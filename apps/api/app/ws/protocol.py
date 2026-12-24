@@ -87,12 +87,6 @@ class LessonSkipWarmup(BaseModel):
     played_idx: Annotated[int | None, Field(ge=0)] = None
 
 
-class LessonRepeat(BaseModel):
-    """Lesson: say the current exercise again. Only while nobody is talking."""
-
-    type: Literal["lesson.repeat"]
-
-
 class Pong(BaseModel):
     """Answer to the server's `ping` (network round trip)."""
 
@@ -109,7 +103,6 @@ ClientMessage = Annotated[
     | SessionEnd
     | SessionPause
     | LessonSkipWarmup
-    | LessonRepeat
     | Pong,
     Field(discriminator="type"),
 ]

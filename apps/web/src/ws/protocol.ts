@@ -44,8 +44,7 @@ export type ClientMessage =
   | { type: 'pong'; id: number }
   /** Lesson: go straight to the explanation (stops Aria like barge-in). */
   | { type: 'lesson.skip_warmup'; turn_id?: number; played_idx?: number | null }
-  /** Lesson: say the current exercise again (only while nobody is talking). */
-  | { type: 'lesson.repeat' }
+/** Lesson: say the current exercise again (only while nobody is talking). */
 
 export interface AudioCapabilities {
   /** The server transcribes speech (STT enabled). */

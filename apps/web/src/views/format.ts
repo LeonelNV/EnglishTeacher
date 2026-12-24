@@ -2,6 +2,13 @@
 
 import { formatDue } from '../call/lesson'
 
+/** "en-US-Chirp3-HD-Leda" → "Leda (Google)"; "af_heart" → "Heart (Kokoro)". */
+export function voiceName(provider: string, voice: string): string {
+  const name = voice.split(/[-_]/).at(-1) ?? voice
+  const label = name.charAt(0).toUpperCase() + name.slice(1)
+  return `${label} (${provider.charAt(0).toUpperCase()}${provider.slice(1)})`
+}
+
 export function formatMs(ms: number | null): string {
   return ms === null ? '—' : `${Math.round(ms).toLocaleString('en-US')} ms`
 }
