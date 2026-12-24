@@ -44,9 +44,17 @@ LESSON_SKILLS_FILE = Path(__file__).resolve().parent.parent / "lesson_skills.yam
 PRAISE_FILE = Path(__file__).resolve().parent.parent / "lesson_praise.yaml"
 # Real errors shown per skill (explanation and rule card).
 EXAMPLES_PER_SKILL = 3
-# Answers in a row that don't try the drill (questions, "can you repeat?") before it
-# counts as wrong and the lesson moves on.
+# Answers in a row that don't try the drill (questions, Spanish) before it counts as
+# wrong and the lesson moves on. Asking to hear it again doesn't count.
 MAX_STRAYS = 2
+# "Can you repeat?", in English or Spanish. Only looked for in what the evaluator says is
+# not an attempt, so an answer with "again" in it is graded as usual.
+_ASKS_TO_REPEAT = re.compile(
+    r"\b(repeat|again|one more time|once more|what did you say|pardon"
+    r"|(did not|didn't|couldn't|can't) (hear|catch)"
+    r"|rep[ií]t\w*|repet\w*|otra vez|de nuevo|no (te |lo |la )?(o[ií]|escuch)\w*)",
+    re.IGNORECASE,
+)
 
 Phase = Literal["warmup", "explanation", "practice", "wrap_up"]
 DrillType = Literal["transform", "use", "fix"]
@@ -709,11 +717,7 @@ class Lesson:
         )
         return f"[{Emotion.EXPLAINING.value}] {intro} {_task_line(drill)}"
 
-    def repeat_line(self) -> str | None:
-        """The current drill again ("Repeat"), or None outside the practice."""
-        drill = self.current_drill
-        if drill is None or not self.answers_are_drills:
-            return None
+    def _repeat_line(self, drill: PlanDrill) -> str:
         return f"[{Emotion.EXPLAINING.value}] Sure, here it is again. {_task_line(drill)}"
 
     def advance(self, graded: DrillEval | None, answer: str, now: datetime) -> list[Segment]:
@@ -727,6 +731,8 @@ class Lesson:
         n = self.drill_idx + 1
         result: DrillResult = graded.result
         if result == "not_an_attempt":
+            if _ASKS_TO_REPEAT.search(answer):
+                return [Say(self._repeat_line(drill))]
             self.strays += 1
             if self.strays < MAX_STRAYS:
                 return [Ask(OFF_TASK_NOTE.format(instruction=drill.instruction))]

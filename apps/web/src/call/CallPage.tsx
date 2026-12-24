@@ -244,10 +244,6 @@ export function CallPage() {
     callRef.current?.skipWarmup()
   }
 
-  function repeatDrill() {
-    callRef.current?.repeatDrill()
-  }
-
   const corrections = countCorrections(state)
   function changeSheet(open: boolean) {
     setSheetOpen(open)
@@ -327,15 +323,6 @@ export function CallPage() {
 
   const lesson = state.status === 'paused' ? null : state.lesson
   const canSkip = active && !skipped && lesson?.phase === 'warmup'
-  // "Repeat" only while nobody talks: it must never take the place of a reply.
-  const canRepeat =
-    active &&
-    lesson?.phase === 'practice' &&
-    lesson.drill !== null &&
-    !state.waitingForTutor &&
-    !state.userSpeaking &&
-    state.pendingSends === 0 &&
-    state.tutorAudio === null
   const speaking = playingText(state)
   const met = state.goals?.met ?? []
   const sceneComplete = state.goals?.complete ?? false
@@ -438,12 +425,7 @@ export function CallPage() {
             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
               <div className="flex flex-col gap-3">
                 <LessonCard lesson={lesson} canSkip={canSkip} onSkip={skipWarmup} />
-                <DrillCard
-                  lesson={lesson}
-                  speaking={speaking}
-                  canRepeat={canRepeat}
-                  onRepeat={repeatDrill}
-                />
+                <DrillCard lesson={lesson} speaking={speaking} />
               </div>
               {stage}
               <RuleCard lesson={lesson} speaking={speaking} />
@@ -496,12 +478,7 @@ export function CallPage() {
                 {lesson.phase === 'explanation' ? (
                   <RuleCard lesson={lesson} compact speaking={speaking} />
                 ) : (
-                  <DrillCard
-                    lesson={lesson}
-                    speaking={speaking}
-                    canRepeat={canRepeat}
-                    onRepeat={repeatDrill}
-                  />
+                  <DrillCard lesson={lesson} speaking={speaking} />
                 )}
               </div>
             )}

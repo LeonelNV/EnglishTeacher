@@ -289,15 +289,16 @@ def test_aria_says_the_task_then_the_sentence_as_a_quote() -> None:
     lsn = Lesson([target()], warmup_s=0, drills=4, started_at=NOW, plan=fitted, skip=True)
     lsn.start_explanation(NOW)
     lsn.explanation_done(NOW)
-    assert lsn.repeat_line() == (
+    asked = lsn.advance(graded("not_an_attempt", ""), "Can you repeat?", NOW)
+    assert texts(asked) == [
         "[explaining] Sure, here it is again. [explaining] Fix this sentence that has a "
         'word you do not need. [explaining] "Please go back home."'
-    )
+    ]
     lsn.drill_idx = 2
-    assert lsn.repeat_line() == (
+    asked = lsn.advance(graded("not_an_attempt", ""), "Can you repeat?", NOW)
+    assert texts(asked) == [
         "[explaining] Sure, here it is again. [explaining] What did you do last Saturday?"
-    )
-    assert Lesson([target()], warmup_s=0, drills=4, started_at=NOW).repeat_line() is None
+    ]
 
 
 def target(skill: str = "prepositions", own: bool = True) -> LessonTarget:
@@ -388,7 +389,7 @@ def test_drills_get_feedback_one_more_try_and_a_wrap_up() -> None:
 
 def test_an_answer_that_is_no_attempt_gets_the_drill_again_then_moves_on() -> None:
     lsn = lesson(phase="practice")
-    first = lsn.advance(graded("not_an_attempt", ""), "can you repeat?", NOW)
+    first = lsn.advance(graded("not_an_attempt", ""), "what does it mean?", NOW)
     assert first == [Ask(OFF_TASK_NOTE.format(instruction="Drill 1: fix this sentence."))]
     assert lsn.attempts == [] and lsn.drill_idx == 0
     second = lsn.advance(graded("not_an_attempt", ""), "no sé", NOW)
@@ -397,6 +398,31 @@ def test_an_answer_that_is_no_attempt_gets_the_drill_again_then_moves_on() -> No
         '[explaining] Next one. [explaining] Drill 2: fix this sentence. [explaining] "Sentence 2"',
     ]
     assert lsn.first_results == ["incorrect"]
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        "Can you repeat, please?",
+        "Can you say that again?",
+        "Sorry, I didn't hear you.",
+        "One more time.",
+        "¿Puedes repetirlo?",
+        "Otra vez, por favor.",
+        "No te escuché.",
+    ],
+)
+def test_asking_to_repeat_never_counts_against_the_learner(request_: str) -> None:
+    lsn = lesson(phase="practice")
+    for _ in range(3):
+        assert texts(lsn.advance(graded("not_an_attempt", ""), request_, NOW)) == [
+            "[explaining] Sure, here it is again. [explaining] Drill 1: fix this sentence. "
+            '[explaining] "Sentence 1"'
+        ]
+    assert (lsn.drill_idx, lsn.attempt, lsn.strays, lsn.attempts) == (0, 1, 0, [])
+    # An answer that happens to say "again" is graded as usual.
+    lsn.advance(graded("correct", "Great job!"), "She did it again.", NOW)
+    assert lsn.drill_idx == 1
 
 
 def test_a_failed_grade_asks_to_say_it_again_without_counting_a_try() -> None:
@@ -598,28 +624,6 @@ def last_update(messages: list[dict[str, Any]]) -> dict[str, Any]:
 
 def tutor_calls(provider: FakeProvider) -> list[Any]:
     return [c for c in provider.calls if c[0]["content"].startswith("You are Aria")]
-
-
-def test_repeat_says_the_exercise_again_only_during_the_practice(
-    client: TestClient, provider: FakeProvider
-) -> None:
-    provider.json_replies = [plan_json(), evaluation("correct", "Great job!")]
-    with client.websocket_connect("/ws/session") as ws:
-        start_lesson(ws)
-        ws.send_json({"type": "lesson.repeat"})  # warm-up: nothing to repeat
-        explained = answer(ws, "I went to the park.")
-        assert "Sure, here it is again." not in said(explained)
-        ws.send_json({"type": "lesson.repeat"})
-        again = collect(ws, has("tutor.turn_end"))
-        assert said(again) == [
-            "Sure, here it is again.",
-            "Drill 1: fix this sentence.",
-            '"Sentence 1"',
-        ]
-        # The repeat is not an answer: the next one still answers drill 1.
-        graded = answer(ws, "It depends on the weather.")
-        assert said(graded)[:2] == ["Great job!", "Next one."]
-        assert last_update(graded)["attempts"][0]["n"] == 1
 
 
 def test_a_whole_lesson(client: TestClient, provider: FakeProvider) -> None:

@@ -227,14 +227,9 @@ describe('lesson parts', () => {
     expect(renderToStaticMarkup(<DrillCard lesson={WARMUP} />)).toBe('')
   })
 
-  it('shows the task in Spanish and a Repeat button that waits for silence', () => {
-    const html = renderToStaticMarkup(
-      <DrillCard lesson={PRACTICE} canRepeat={false} onRepeat={noop} />,
-    )
+  it('shows the task in Spanish', () => {
+    const html = renderToStaticMarkup(<DrillCard lesson={PRACTICE} />)
     expect(html).toContain('lang="es">Una palabra está mal: corrígela.')
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Repeat<\/button>/)
-    const ready = renderToStaticMarkup(<DrillCard lesson={PRACTICE} canRepeat onRepeat={noop} />)
-    expect(ready).not.toContain('disabled')
     // No task_es (an older plan): the English task.
     const old = { ...PRACTICE, drill: { ...DRILL, task_es: '' } }
     expect(renderToStaticMarkup(<DrillCard lesson={old} />)).toContain('One word is wrong.')

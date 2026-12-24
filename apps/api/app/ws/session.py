@@ -76,7 +76,6 @@ from app.services.tutor import CALL_RESUMED, Tutor
 from app.ws.analysis import VERBATIM_PROMPT, AnswerAnalysis, AnswerPart
 from app.ws.protocol import (
     ClientMetrics,
-    LessonRepeat,
     LessonSkipWarmup,
     Pong,
     SessionEnd,
@@ -384,8 +383,6 @@ class ConversationSession:
             return False
         elif isinstance(msg, LessonSkipWarmup):
             await self._skip_warmup(msg)
-        elif isinstance(msg, LessonRepeat):
-            self._repeat_drill()
         return True
 
     async def _start(self, msg: SessionStart) -> None:
@@ -908,21 +905,6 @@ class ConversationSession:
             await self._apply_barge_in(reply)
         await self._send(lesson.update(datetime.now(UTC)))
         self._skip_task = asyncio.create_task(self._explain_when_ready(lesson))
-
-    def _repeat_drill(self) -> None:
-        """ "Repeat": Aria says the current exercise again. Ignored unless the call is
-        quiet (no reply, no learner turn in progress, nothing waiting for an answer), so
-        it never takes the place of a reply."""
-        line = self._lesson.repeat_line() if self._lesson is not None else None
-        if (
-            line is None
-            or not self._conversation_idle()
-            or self._answer_parts
-            or self._deferred_user_turn
-        ):
-            log.info("repeat ignored", extra={"has_drill": line is not None})
-            return
-        self._start_reply(TurnTiming(), scripted=line)
 
     async def _explain_when_ready(self, lesson: Lesson) -> None:
         if lesson.plan is None and self._plan_task is not None:
