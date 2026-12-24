@@ -25,18 +25,20 @@ from tests.fakes import FakeProvider, FakeSTT, FakeTTS, make_settings
 VOICE = "en-US-Chirp3-HD-Leda"
 
 
-def wav(rate: int = 24_000) -> bytes:
+def wav(rate: int = 24_000, silence: int = 0) -> bytes:
     out = io.BytesIO()
     with wave.open(out, "wb") as f:
         f.setnchannels(1)
         f.setsampwidth(2)
         f.setframerate(rate)
-        f.writeframes(np.full(240, 10_000, dtype="<i2").tobytes())
+        quiet = np.zeros(silence, dtype="<i2")
+        f.writeframes(np.concatenate([quiet, np.full(2400, 10_000, "<i2"), quiet]).tobytes())
     return out.getvalue()
 
 
-def audio(rate: int = 24_000) -> httpx.Response:
-    return httpx.Response(200, json={"audioContent": base64.b64encode(wav(rate)).decode()})
+def audio(rate: int = 24_000, silence: int = 0) -> httpx.Response:
+    content = base64.b64encode(wav(rate, silence)).decode()
+    return httpx.Response(200, json={"audioContent": content})
 
 
 def google(
@@ -53,8 +55,8 @@ async def test_google_request_and_audio() -> None:
         return audio()
 
     pcm = await google(handler).synthesize("Hi!", 0.9)
-    assert len(pcm) == 480  # the samples, without the WAV header
-    assert np.allclose(pcm16_to_float32(pcm), 10_000 / 32768 * GAIN, atol=1e-3)
+    samples = pcm16_to_float32(pcm)
+    assert np.allclose(samples[1200:3600], 10_000 / 32768 * GAIN, atol=1e-3)
     [request] = requests
     assert request.headers["X-Goog-Api-Key"] == "secret" and "secret" not in str(request.url)
     assert json.loads(request.content) == {
@@ -66,6 +68,15 @@ async def test_google_request_and_audio() -> None:
             "speakingRate": 0.9,
         },
     }
+
+
+async def test_google_sentences_have_an_even_pause() -> None:
+    """Whatever silence the API leaves around the speech: 0.05 s before, 0.45 s after."""
+    for silence in (0, 2400, 16_800):
+        pcm = await google(lambda _r, s=silence: audio(silence=s)).synthesize("Hi!")  # type: ignore[misc]
+        voiced = np.flatnonzero(pcm16_to_float32(pcm))
+        assert voiced[0] == 1200 and len(voiced) == 2400
+        assert abs(len(pcm) / 2 - voiced[-1] - 10_800) <= 480  # within 20 ms
 
 
 async def test_google_errors() -> None:

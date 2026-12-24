@@ -9,11 +9,15 @@ from typing import Any
 import httpx
 import numpy as np
 
-from app.audio import TTS_SAMPLE_RATE, float32_to_pcm16, pcm16_to_float32
+from app.audio import TTS_SAMPLE_RATE, Float32Array, float32_to_pcm16, pcm16_to_float32
 
 URL = "https://texttospeech.googleapis.com/v1/text:synthesize"
 # Chirp is ~3 dB louder than Kokoro: same loudness, so the backup voice doesn't jump.
 GAIN = 0.7
+# Chirp leaves between 0 and 0.7 s of silence around a sentence, at random, so two in a
+# row sometimes run together. The silence is cut and replaced by a fixed one.
+LEAD_S, TAIL_S = 0.05, 0.45
+SILENCE_RMS = 0.005  # per 10 ms window
 # What the API accepts as speakingRate.
 MIN_RATE, MAX_RATE = 0.25, 2.0
 
@@ -73,10 +77,23 @@ class GoogleTTS:
 
 
 def _pcm(wav: bytes, sample_rate: int) -> bytes:
-    """The samples of the WAV file the API sends."""
+    """The samples of the WAV file the API sends, with an even pause after them."""
     with wave.open(io.BytesIO(wav)) as audio:
         shape = (audio.getframerate(), audio.getnchannels(), audio.getsampwidth())
         if shape != (sample_rate, 1, 2):
             raise GoogleTTSError(f"unexpected audio format: {shape}")
         pcm = audio.readframes(audio.getnframes())
-    return float32_to_pcm16((pcm16_to_float32(pcm) * GAIN).astype(np.float32))
+    samples = _even_pause(pcm16_to_float32(pcm), sample_rate)
+    return float32_to_pcm16((samples * GAIN).astype(np.float32))
+
+
+def _even_pause(samples: Float32Array, sample_rate: int) -> Float32Array:
+    window = sample_rate // 100
+    frames = samples[: len(samples) // window * window].reshape(-1, window)
+    voiced = np.flatnonzero(np.sqrt((frames**2).mean(axis=1)) > SILENCE_RMS)
+    if len(voiced) == 0:
+        return samples
+    speech = samples[voiced[0] * window : (voiced[-1] + 2) * window]  # + a partial window
+    lead = np.zeros(round(LEAD_S * sample_rate), dtype=np.float32)
+    tail = np.zeros(round(TAIL_S * sample_rate), dtype=np.float32)
+    return np.concatenate([lead, speech, tail])

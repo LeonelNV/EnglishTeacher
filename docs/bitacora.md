@@ -767,3 +767,8 @@ Leda suma unos 0.42 s a cada respuesta. El LLM también varió entre las dos cor
 - *Varias oraciones a la vez.* Cada una se empieza a sintetizar en cuanto está el texto. En una llamada de prueba con respuestas de 2, 6 y 3 oraciones, no hubo huecos entre ellas.
 - *Respaldo.* Con una clave inválida y con un tiempo de espera imposible, Kokoro dijo la oración y siguió con la siguiente.
 - *Sin cobros.* La app cuenta los caracteres del mes y pasa a Kokoro a los 900,000. Una llamada típica usa unos 1,650.
+
+**Prueba del aprendiz en el iPhone** (5 llamadas). La voz le pareció perfecta. Reportó dos problemas:
+
+- *Frases pegadas, a veces.* Kokoro deja siempre unos 0.9 s de silencio entre dos oraciones; Chirp deja entre casi nada y 0.7 s, y cambia aunque el texto sea el mismo. Ahora se recorta y se pone una pausa fija de 0.5 s.
+- *Mensajes que no dijo,* al empezar dos de las llamadas. Era la voz de Aria que entraba por el micrófono: los 3 audios tienen un tono de 208 a 291 Hz (Leda: 229 Hz; el aprendiz: 107 a 133 Hz). Empezó siempre durante el saludo. La explicación más probable es que la cancelación de eco del iPhone todavía no se había ajustado. Ahora el micrófono se ignora hasta que termina el saludo. A cambio, no se puede interrumpir el saludo.
