@@ -1,0 +1,447 @@
+# Drill evaluator set (scripts/eval_drills.py): invented answers to lesson drills, as
+# the literal transcription would write them. None comes from a real call.
+#
+# `drill` is what the evaluator gets in a lesson; `answer` what the learner says;
+# `grade` the right result; `uses_skill` (optional) whether the structure was used
+# correctly; `why` the reason for the grade.
+#
+# Grading criteria (the same as app/prompts/drill_eval.md):
+# - correct: the task is done and the target structure is right. Another wording is
+#   fine, and so are fillers, false starts, self-corrections and slips that have
+#   nothing to do with the skill. A natural answer to a `use` question is correct even
+#   if it doesn't need the structure (uses_skill: false).
+# - partially_correct: half of the task is right, or the structure is there with one
+#   small problem left.
+# - incorrect: the target structure is wrong or missing, or the task isn't done.
+# - not_an_attempt: a question to the tutor, "I don't understand", Spanish, off-topic.
+
+cases:
+  # --- prepositions ---
+  - id: prep-fix-right
+    drill:
+      skill: prepositions
+      type: fix
+      instruction: One small word is wrong.
+      shown: I'm interested on old movies.
+      expected: I'm interested in old movies.
+    attempt: 1
+    answer: I'm interested in old movies.
+    grade: correct
+    uses_skill: true
+    why: The expected answer.
+  - id: prep-use-missing
+    drill:
+      skill: prepositions
+      type: use
+      instruction: Who do you listen to when you have a problem?
+      shown: Who do you listen to when you have a problem?
+      expected: I listen to my sister.
+    attempt: 1
+    answer: Um, I listen my cousin because he's very smart.
+    grade: incorrect
+    uses_skill: false
+    why: '"Listen" without "to".'
+  - id: prep-transform-missing
+    drill:
+      skill: prepositions
+      type: transform
+      instruction: Say it in the past.
+      shown: She waits for the bus.
+      expected: She waited for the bus.
+    attempt: 1
+    answer: She waited the bus.
+    grade: incorrect
+    uses_skill: false
+    why: The past is right, but the skill is the preposition and it is missing.
+  - id: prep-use-not-needed
+    drill:
+      skill: prepositions
+      type: use
+      instruction: What are you afraid of?
+      shown: What are you afraid of?
+      expected: I'm afraid of snakes.
+    attempt: 1
+    answer: Spiders and, uh, big dogs.
+    grade: correct
+    uses_skill: false
+    why: A natural short answer that doesn't need the preposition.
+
+  # --- missing_subject ---
+  - id: subject-fix-false-start
+    drill:
+      skill: missing_subject
+      type: fix
+      instruction: The subject is missing.
+      shown: Is very cold in here.
+      expected: It's very cold in here.
+    attempt: 1
+    answer: It... it is very cold in here.
+    grade: correct
+    uses_skill: true
+    why: A false start, then right; "it is" is as good as "it's".
+  - id: subject-use-missing
+    drill:
+      skill: missing_subject
+      type: use
+      instruction: What's the weather like today?
+      shown: What's the weather like today?
+      expected: It's sunny today.
+    attempt: 1
+    answer: Is sunny and is a little windy.
+    grade: incorrect
+    uses_skill: false
+    why: The subject is missing both times.
+  - id: subject-transform-second-try
+    drill:
+      skill: missing_subject
+      type: transform
+      instruction: Say it in the negative.
+      shown: It's easy to park here.
+      expected: It isn't easy to park here.
+    attempt: 2
+    answer: Is not easy to park here.
+    grade: incorrect
+    uses_skill: false
+    why: Negative, but the subject is gone.
+
+  # --- articles ---
+  - id: article-fix-repeats
+    drill:
+      skill: articles
+      type: fix
+      instruction: A small word is missing.
+      shown: My brother is engineer.
+      expected: My brother is an engineer.
+    attempt: 1
+    answer: My brother is engineer.
+    grade: incorrect
+    uses_skill: false
+    why: Repeats the sentence with its error.
+  - id: article-use-not-needed
+    drill:
+      skill: articles
+      type: use
+      instruction: What do you have in your kitchen?
+      shown: What do you have in your kitchen?
+      expected: I have a table and an oven.
+    attempt: 1
+    answer: I have plates, cups, and many spoons.
+    grade: correct
+    uses_skill: false
+    why: Plurals need no article; the answer is natural.
+  - id: article-transform-a-an
+    drill:
+      skill: articles
+      type: transform
+      instruction: Say it with only one, not two.
+      shown: I bought two umbrellas.
+      expected: I bought an umbrella.
+    attempt: 1
+    answer: I bought a umbrella.
+    grade: partially_correct
+    why: The article is there, but it should be "an".
+  - id: article-fix-spanish
+    drill:
+      skill: articles
+      type: fix
+      instruction: A small word is missing.
+      shown: She works in big office.
+      expected: She works in a big office.
+    attempt: 1
+    answer: Este, no sé cuál palabra falta.
+    grade: not_an_attempt
+    why: Speaks Spanish and doesn't try.
+
+  # --- third_person_s ---
+  - id: third-transform-half
+    drill:
+      skill: third_person_s
+      type: transform
+      instruction: Say it with "she".
+      shown: I work in a hospital and live nearby.
+      expected: She works in a hospital and lives nearby.
+    attempt: 1
+    answer: She works in a hospital and live nearby.
+    grade: partially_correct
+    why: One of the two verbs is right.
+  - id: third-use-fillers
+    drill:
+      skill: third_person_s
+      type: use
+      instruction: What does your best friend do on weekends?
+      shown: What does your best friend do on weekends?
+      expected: He plays soccer.
+    attempt: 1
+    answer: He, um, he plays soccer and he, uh, he goes to the beach with his family.
+    grade: correct
+    uses_skill: true
+    why: Fillers and repeated words don't count.
+  - id: third-use-missing
+    drill:
+      skill: third_person_s
+      type: use
+      instruction: What does your neighbor do every morning?
+      shown: What does your neighbor do every morning?
+      expected: She walks her dog.
+    attempt: 1
+    answer: My neighbor walk with the dog.
+    grade: incorrect
+    uses_skill: false
+    why: '"Walk" without the -s.'
+  - id: third-fix-other-words
+    drill:
+      skill: third_person_s
+      type: fix
+      instruction: One verb is wrong.
+      shown: My dad cook on Sundays.
+      expected: My dad cooks on Sundays.
+    attempt: 1
+    answer: My father cooks every Sunday.
+    grade: correct
+    uses_skill: true
+    why: Other words, same meaning, and the verb is fixed.
+  - id: third-use-unrelated-slip
+    drill:
+      skill: third_person_s
+      type: use
+      instruction: What does your mother like to do?
+      shown: What does your mother like to do?
+      expected: She likes to read.
+    attempt: 1
+    answer: She likes to cook and she visits many differents markets.
+    grade: correct
+    uses_skill: true
+    why: '"Differents" has nothing to do with the third person.'
+  - id: third-transform-cut-off
+    drill:
+      skill: third_person_s
+      type: transform
+      instruction: Say it in the negative.
+      shown: He drinks milk at night.
+      expected: He doesn't drink milk at night.
+    attempt: 1
+    answer: He doesn't, um,
+    grade: partially_correct
+    why: Starts well with "doesn't", but the sentence is cut off.
+  - id: third-transform-self-correction
+    drill:
+      skill: third_person_s
+      type: transform
+      instruction: Say it with "he".
+      shown: I go to school by bus.
+      expected: He goes to school by bus.
+    attempt: 1
+    answer: He go, no, he goes to school by bus.
+    grade: correct
+    uses_skill: true
+    why: Corrects themselves; the final version counts.
+
+  # --- past_simple_irregular ---
+  - id: past-transform-half
+    drill:
+      skill: past_simple_irregular
+      type: transform
+      instruction: Say it in the past.
+      shown: I go to the gym and eat a salad.
+      expected: I went to the gym and ate a salad.
+    attempt: 1
+    answer: I went to the gym and eat a salad.
+    grade: partially_correct
+    why: One of the two verbs is in the past.
+  - id: past-use-false-start
+    drill:
+      skill: past_simple_irregular
+      type: use
+      instruction: What did you do last Friday?
+      shown: What did you do last Friday?
+      expected: I went to the movies.
+    attempt: 1
+    answer: I... I went to, um, to a small concert and we saw a rock band.
+    grade: correct
+    uses_skill: true
+    why: Another answer, with false starts and two irregular pasts.
+  - id: past-fix-present
+    drill:
+      skill: past_simple_irregular
+      type: fix
+      instruction: One verb is wrong.
+      shown: We buyed a new table yesterday.
+      expected: We bought a new table yesterday.
+    attempt: 1
+    answer: We buy a new table yesterday.
+    grade: incorrect
+    uses_skill: false
+    why: Now it's in the present.
+  - id: past-transform-second-try
+    drill:
+      skill: past_simple_irregular
+      type: transform
+      instruction: Say it in the past.
+      shown: They bring their kids.
+      expected: They brought their kids.
+    attempt: 2
+    answer: They brought their kids.
+    grade: correct
+    uses_skill: true
+    why: Right on the second try.
+  - id: past-use-not-needed
+    drill:
+      skill: past_simple_irregular
+      type: use
+      instruction: What did you eat yesterday?
+      shown: What did you eat yesterday?
+      expected: I ate pasta.
+    attempt: 1
+    answer: Rice and chicken.
+    grade: correct
+    uses_skill: false
+    why: A natural short answer without the verb.
+  - id: past-transform-lost
+    drill:
+      skill: past_simple_irregular
+      type: transform
+      instruction: Say it in the past.
+      shown: She teaches math.
+      expected: She taught math.
+    attempt: 1
+    answer: Sorry, I don't understand. What do I have to do?
+    grade: not_an_attempt
+    why: Asks what to do.
+
+  # --- word_order ---
+  - id: order-transform-always
+    drill:
+      skill: word_order
+      type: transform
+      instruction: Add the word "always".
+      shown: I drink coffee in the morning.
+      expected: I always drink coffee in the morning.
+    attempt: 1
+    answer: Always I drink coffee in the morning.
+    grade: incorrect
+    uses_skill: false
+    why: '"Always" goes before the verb, not before "I".'
+  - id: order-use-second-try
+    drill:
+      skill: word_order
+      type: use
+      instruction: What kind of house do you want?
+      shown: What kind of house do you want?
+      expected: I want a big house with a beautiful garden.
+    attempt: 2
+    answer: I want a house big with a garden beautiful.
+    grade: incorrect
+    uses_skill: false
+    why: Both adjectives come after the noun.
+
+  # --- questions ---
+  - id: question-transform-right
+    drill:
+      skill: questions
+      type: transform
+      instruction: Say it as a question.
+      shown: You like spicy food.
+      expected: Do you like spicy food?
+    attempt: 1
+    answer: Do you like spicy food
+    grade: correct
+    uses_skill: true
+    why: Right; the missing question mark is only the transcription.
+  - id: question-transform-does-lives
+    drill:
+      skill: questions
+      type: transform
+      instruction: Say it as a question.
+      shown: She lives near the park.
+      expected: Does she live near the park?
+    attempt: 1
+    answer: Does she lives near the park?
+    grade: partially_correct
+    why: '"Does" and the order are right; the -s is left over.'
+  - id: question-fix-second-try
+    drill:
+      skill: questions
+      type: fix
+      instruction: A word is missing.
+      shown: Where you live?
+      expected: Where do you live?
+    attempt: 2
+    answer: Where are you live?
+    grade: incorrect
+    uses_skill: false
+    why: Adds a word, but the wrong one.
+
+  # --- countable_uncountable ---
+  - id: count-fix-other-way
+    drill:
+      skill: countable_uncountable
+      type: fix
+      instruction: One word is wrong.
+      shown: I have many homework.
+      expected: I have too much homework.
+    attempt: 1
+    answer: I have a lot of homework.
+    grade: correct
+    uses_skill: true
+    why: '"A lot of" also fixes it.'
+  - id: count-transform-repeat
+    drill:
+      skill: countable_uncountable
+      type: transform
+      instruction: Say it with "water", not "apples".
+      shown: There aren't many apples.
+      expected: There isn't much water.
+    attempt: 1
+    answer: Can you say that again, please?
+    grade: not_an_attempt
+    why: Asks to repeat.
+
+  # --- false_friends ---
+  - id: friends-fix-other-verb
+    drill:
+      skill: false_friends
+      type: fix
+      instruction: One verb is wrong.
+      shown: I assisted a concert last night.
+      expected: I attended a concert last night.
+    attempt: 1
+    answer: I went to a concert last night.
+    grade: correct
+    uses_skill: true
+    why: '"Went to" is just as good, and more natural.'
+  - id: friends-fix-second-try
+    drill:
+      skill: false_friends
+      type: fix
+      instruction: One word is wrong.
+      shown: I bought this novel in the library.
+      expected: I bought this novel in the bookstore.
+    attempt: 2
+    answer: I bought this book in the library.
+    grade: incorrect
+    uses_skill: false
+    why: Changes another word; "library" is still there.
+
+  # --- gerund_infinitive ---
+  - id: gerund-use-half
+    drill:
+      skill: gerund_infinitive
+      type: use
+      instruction: What two things do you enjoy doing at night?
+      shown: What two things do you enjoy doing at night?
+      expected: I enjoy reading and listening to music.
+    attempt: 1
+    answer: I enjoy listening to music and to read books.
+    grade: partially_correct
+    why: The first verb is right, the second isn't.
+  - id: gerund-use-off-topic
+    drill:
+      skill: gerund_infinitive
+      type: use
+      instruction: What do you want to do next weekend?
+      shown: What do you want to do next weekend?
+      expected: I want to visit my friends.
+    attempt: 1
+    answer: Wait, I think my microphone has a problem.
+    grade: not_an_attempt
+    why: Talks about something else.

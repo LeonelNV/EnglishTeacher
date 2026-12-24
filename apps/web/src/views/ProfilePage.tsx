@@ -2,7 +2,7 @@ import { AREA_LABEL, skillLabel } from '../analysis/skills'
 import { ChevronIcon, Sparkle } from '../design/icons'
 import { parseProfile, useJson, type ProfileData, type SkillView } from './api'
 import { Meter, Sparkline } from './charts'
-import { formatDate, formatNumber, formatScore } from './format'
+import { formatDate, formatNumber, formatScore, reviewText } from './format'
 import { PageHeader, TAB_BAR_ROOM } from './NavLinks'
 import { CallMode, DataTable, LoadState, Stat } from './parts'
 
@@ -60,6 +60,8 @@ export function ProfileView({ profile }: { profile: ProfileData }) {
       <p className="text-sm text-muted">
         Each skill starts at 50. Using it well moves the score up; a mistake moves it down, more for
         a serious one. The line shows the score after each answer; the dashed line is 50.
+        {profile.skills.some((s) => s.review) &&
+          ' Skills from your lessons come back for review: each lesson you pass moves the skill up a box, and higher boxes wait longer.'}
       </p>
 
       {GROUPS.map((group) => {
@@ -70,7 +72,7 @@ export function ProfileView({ profile }: { profile: ProfileData }) {
         const list = (
           <ul className="card divide-y divide-line/70 overflow-hidden">
             {skills.map((skill) => (
-              <SkillRow key={skill.skill} skill={skill} />
+              <SkillRow key={skill.skill} skill={skill} boxes={profile.review_boxes} />
             ))}
           </ul>
         )
@@ -141,7 +143,7 @@ function FocusCard({ profile }: { profile: ProfileData }) {
   )
 }
 
-function SkillRow({ skill }: { skill: SkillView }) {
+function SkillRow({ skill, boxes }: { skill: SkillView; boxes?: number }) {
   const label = skillLabel(skill.skill)
   return (
     <li className="px-4 py-3.5">
@@ -156,6 +158,13 @@ function SkillRow({ skill }: { skill: SkillView }) {
             {AREA_LABEL[skill.area]} ·{' '}
             {skill.n_observations === 1 ? '1 answer' : `${String(skill.n_observations)} answers`}
           </p>
+          {skill.review && (
+            <p className="mt-0.5 text-xs text-muted">
+              <span className="font-semibold text-ink">{reviewText(skill.review.next_due)}</span> ·
+              box {skill.review.box}
+              {boxes !== undefined && ` of ${String(boxes)}`}
+            </p>
+          )}
         </div>
         <Sparkline values={skill.trend} label={`${label} trend`} />
       </div>

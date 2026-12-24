@@ -9,9 +9,23 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session as DBSession
 
 from app.main import create_app
-from app.models import ErrorRecord, FluencyRecord, LLMCall, Session, TurnMetrics
+from app.models import (
+    DrillAttempt,
+    ErrorRecord,
+    FluencyRecord,
+    LessonSession,
+    LLMCall,
+    Session,
+    TurnMetrics,
+)
 from app.services.container import Container, build_container
-from app.services.metrics import latency_by_origin, latency_stats, llm_usage, percentile
+from app.services.metrics import (
+    latency_by_origin,
+    latency_stats,
+    lesson_progress,
+    llm_usage,
+    percentile,
+)
 from app.services.profile import RECENT_ERRORS
 from tests.fakes import FakeProvider, make_settings
 
@@ -172,6 +186,7 @@ def test_profile_is_empty_before_any_analysis(client: TestClient) -> None:
         "min_observations": 3,
         "fluency": [],
         "answers_analyzed": 0,
+        "review_boxes": 5,
     }
 
 
@@ -278,7 +293,110 @@ def test_metrics_can_show_one_mode(client: TestClient, container: Container) -> 
     free = client.get("/api/metrics", params={"mode": "free"}).json()
     assert [s["session_id"] for s in free["per_session"]] == ["free1"]
     assert client.get("/api/metrics").json()["sessions"] == 3
-    assert client.get("/api/metrics", params={"mode": "lesson"}).status_code == 422
+    assert client.get("/api/metrics", params={"mode": "lesson"}).json()["sessions"] == 0
+    assert client.get("/api/metrics", params={"mode": "other"}).status_code == 422
+
+
+# --- lessons ---------------------------------------------------------------------
+
+DAY = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+def lesson(
+    n: int, day: int, *firsts: str, skill: str = "articles"
+) -> tuple[LessonSession, list[DrillAttempt]]:
+    """A lesson on `day` with the first-try result of each drill; the ones not right
+    get a right second try, which must not count."""
+    row = LessonSession(
+        id=n, session_id=f"l{n}", target_skills=skill, created_at=DAY + timedelta(days=day)
+    )
+    attempts = []
+    for i, first in enumerate(firsts, 1):
+        for attempt_n, result in enumerate([first] if first == "correct" else [first, "correct"]):
+            attempts.append(
+                DrillAttempt(
+                    lesson_id=n,
+                    session_id=f"l{n}",
+                    skill=skill,
+                    drill_n=i,
+                    drill_type="fix",
+                    prompt="p",
+                    expected="e",
+                    answer="a",
+                    result=result,
+                    attempt_n=attempt_n + 1,
+                )
+            )
+    return row, attempts
+
+
+def spoken(turn_id: int, day: int, words: int, mode: str = "free") -> tuple[Session, FluencyRecord]:
+    return (
+        Session(id=f"c{turn_id}", mode=mode, started_at=DAY + timedelta(days=day)),
+        FluencyRecord(turn_id=turn_id, session_id=f"c{turn_id}", words=words),
+    )
+
+
+def test_lesson_progress_compares_the_calls_around_the_first_lesson() -> None:
+    lessons = [
+        lesson(1, 5, "correct", "incorrect", "partially_correct", "correct"),
+        lesson(2, 6, "correct", "correct", "correct", "incorrect"),
+        lesson(3, 7),  # ended before any drill
+    ]
+    fluency = [
+        spoken(1, 0, 200),
+        spoken(2, 1, 200, "roleplay"),
+        spoken(3, 5, 500, "lesson"),  # a lesson's own answers don't count
+        spoken(4, 8, 500),
+    ]
+    errors = [
+        error("c1", 1, "articles", "a"),
+        error("c1", 1, "articles", "b"),
+        error("c2", 2, "articles", "c"),
+        error("c2", 2, "word_order", "d"),  # another skill
+        error("c3", 3, "articles", "e"),
+        error("c4", 4, "articles", "f"),
+        error("c9", 9, "articles", "g"),  # typed: no words counted
+    ]
+    (row,) = lesson_progress(lessons, errors, fluency, min_words=300)
+    assert row["skill"] == "articles"
+    assert [(x["right"], x["drills"]) for x in row["lessons"]] == [(2, 4), (3, 4)]
+    assert row["before"] == {"words": 400, "errors": 3, "per_100_words": 0.75}
+    assert row["after"] == {"words": 500, "errors": 1, "per_100_words": 0.2}
+    # Too few words on one side: no rate there.
+    (row,) = lesson_progress(lessons, errors, fluency, min_words=450)
+    assert row["before"]["per_100_words"] is None
+    assert row["after"]["per_100_words"] == 0.2
+    assert lesson_progress([lesson(3, 7)], errors, fluency, 300) == []
+
+
+def test_lessons_and_reviews_reach_the_views(client: TestClient, container: Container) -> None:
+    store = container.store
+    store.create_session("call", topic=None)
+    answer(container, "call", 0, errors=[("articles", "x"), ("word_order", "y")])
+    for sid, is_test in (("real", False), ("bench", True)):
+        store.create_session(sid, None, mode="lesson", is_test=is_test)
+        row = store.create_lesson(LessonSession(session_id=sid, target_skills="articles"))
+        _, attempts = lesson(row.id or 0, 0, "correct", "incorrect")
+        for attempt in attempts:
+            attempt.session_id = sid
+            store.add_drill_attempt(attempt)
+    due = datetime(2027, 1, 5, 12, tzinfo=UTC)
+    store.set_skill_review("local", "articles", 2, due, "passed")
+
+    lessons = client.get("/api/metrics", params={"mode": "free"}).json()["lessons"]
+    assert lessons["min_words"] == 1000
+    (row_view,) = lessons["skills"]
+    assert [x["session_id"] for x in row_view["lessons"]] == ["real"]  # not the test one
+    assert (row_view["lessons"][0]["right"], row_view["lessons"][0]["drills"]) == (1, 2)
+    assert row_view["before"] == {"words": 20, "errors": 1, "per_100_words": None}
+
+    body = client.get("/api/profile").json()
+    reviews = {s["skill"]: s["review"] for s in body["skills"]}
+    assert reviews["word_order"] is None
+    assert reviews["articles"]["box"] == 2
+    assert datetime.fromisoformat(reviews["articles"]["next_due"]) == due
+    assert body["review_boxes"] == 5
 
 
 # --- test sessions and cleaning the profile ------------------------------------

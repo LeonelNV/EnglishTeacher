@@ -88,6 +88,16 @@ Tuning the analyzer prompt raised recall from 68% to 77% (vocabulary from 40% to
 
 The 32 runs cost $0.17.
 
+**Exercise grading** in lessons, on 35 invented answers written as speech recognition would transcribe them ([cases](apps/api/eval/drill_cases.yaml), [script](apps/api/scripts/eval_drills.py)): other wordings, unrelated slips, half-done answers, fillers and false starts, questions to the tutor and Spanish. Each answer was graded 3 times.
+
+| Prompt | Cases | Exact grade | Right answers marked down | Wrong answers praised |
+|---|---|---|---|---|
+| First version | 35 × 3 | 84.8% | 3 of 42 | 0 of 63 |
+| Tuned | 35 × 3 | 98.1% | 1 of 42 | 0 of 63 |
+| Tuned, on 18 new cases never used for tuning | 18 × 3 | 98.1% | 0 of 24 | 0 of 30 |
+
+Grading an answer costs about $0.0004.
+
 **Cost.** A one-minute demo call (4 answers) costs about $0.004 with Gemini: the tutor, the analyzer and the history summary. A whole lesson (plan, 4 graded exercises, the warm-up chat) costs about $0.005. Paid calls stop at a spending cap (`LLM_BUDGET_USD`, $5 by default).
 
 ## Running it
@@ -221,8 +231,8 @@ apps/
     app/prompts/     prompts in Markdown (tutor and one per mode, history summary, analyzer, goals, lesson plan, exercise grading)
     app/scenarios/   roleplay scenes in YAML (roles, goals, useful phrases, twists)
     app/lesson_skills.yaml   starter lessons: typical errors of Spanish speakers, for a learner with no data yet
-    scripts/         tutor and voice benchmarks, STT, analyzer and roleplay evaluation, profile cleanup
-    eval/            analyzer evaluation set, providers to compare, roleplay scripts and judge
+    scripts/         tutor and voice benchmarks, STT, analyzer, roleplay and exercise-grading evaluation, profile cleanup
+    eval/            analyzer evaluation set, providers to compare, roleplay scripts and judge, graded exercise answers
   web/   React 19 · Vite · TypeScript strict · Tailwind 4 · ESLint · Prettier · Vitest
     src/audio/       VAD, sentence player, PCM
     src/avatar/      pose state machine
@@ -270,7 +280,7 @@ The [v2 plan](PLAN_V2.md) (in Spanish) adds call modes and the phone app:
 - [x] **3b. Roleplay evaluation:** scripted runs of the 8 scenes, goal-tracking accuracy, a judge for staying in character, metrics by mode.
 - [x] **3c. Roleplay levels:** A2, B1, B2 and C1 for every scene (3 to 6 goals), Aria's language, pace and hints by level.
 - [x] **4a. Lessons:** a skill picked from your profile, warm-up, explanation with your own mistakes, 4 spoken exercises graded on the spot, spaced review.
-- [ ] **4b. Lesson evaluation:** a labeled set of exercise answers and the grader's accuracy.
+- [x] **4b. Lesson evaluation:** a labeled set of exercise answers, the grader's accuracy, lesson progress in `/metrics` and review dates in the profile.
 - [ ] **5. Polish and release.**
 
 ## License

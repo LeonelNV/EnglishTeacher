@@ -482,6 +482,15 @@ async def test_the_evaluator_gets_the_drill_and_the_attempt() -> None:
     assert len(provider.calls) == 1
 
 
+async def test_feedback_cut_short_is_asked_for_again() -> None:
+    cut = graded("incorrect", "You used ", "").model_dump_json()
+    provider = FakeProvider(json_replies=[cut, graded("incorrect").model_dump_json()])
+    client, _ = make_client(provider, purpose="drill_eval")
+    plan_drill = LessonPlan.model_validate(plan_dict()).drills[0]
+    result = await DrillEvaluator(client).evaluate(plan_drill, "It depends of", 1, levels()["B1"])
+    assert result.feedback_en == "Feedback." and len(provider.calls) == 2
+
+
 def test_praise_is_simple_and_varied() -> None:
     phrases = load_praise()
     assert "Exactly!" in phrases and "That's right!" in phrases

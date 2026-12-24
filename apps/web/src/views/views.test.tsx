@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { parseMetrics, parseProfile } from './api'
 import { Meter, Sparkline } from './charts'
 import { METRICS, PROFILE } from './fixtures'
-import { formatMs, formatScore, formatUsd } from './format'
+import { formatMs, formatScore, formatUsd, reviewText } from './format'
 import { MetricsView } from './MetricsPage'
 import { NavLinks } from './NavLinks'
 import { ProfileView } from './ProfilePage'
@@ -26,6 +26,15 @@ describe('formats', () => {
     expect(formatUsd(0.009558)).toBe('$0.0096')
     expect(formatUsd(5)).toBe('$5.00')
     expect(formatScore(0.422)).toBe('42')
+  })
+
+  it('says when a review is due', () => {
+    const now = new Date(2026, 11, 21, 20, 0)
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString()
+    expect(reviewText(at(21, 9), now)).toBe('Review due')
+    expect(reviewText(at(21, 23), now)).toBe('Review today')
+    expect(reviewText(at(22, 9), now)).toBe('Review tomorrow')
+    expect(reviewText(at(28, 9), now)).toBe('Review in 7 days')
   })
 })
 
@@ -72,6 +81,16 @@ describe('ProfileView', () => {
     expect(html).toContain('Fluency per call')
   })
 
+  it('says when a skill from a lesson comes back', () => {
+    const html = renderToStaticMarkup(<ProfileView profile={PROFILE} />)
+    expect(html.match(/Review due/g)).toHaveLength(1) // only the skill with a lesson
+    expect(html).toContain('box 2 of 5')
+    const none = PROFILE.skills.map((s) => ({ ...s, review: null }))
+    expect(
+      renderToStaticMarkup(<ProfileView profile={{ ...PROFILE, skills: none }} />),
+    ).not.toContain('box')
+  })
+
   it('explains why nothing is shown yet', () => {
     const empty = renderToStaticMarkup(<ProfileView profile={{ ...PROFILE, skills: [] }} />)
     expect(empty).toContain('No analyzed answers yet')
@@ -112,6 +131,23 @@ describe('MetricsView', () => {
     expect(renderToStaticMarkup(<MetricsView metrics={old} />)).not.toContain(
       'By where you called from',
     )
+  })
+
+  it('shows how the lessons go, except when filtering other calls', () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />)
+    expect(html).toContain('50% → 75%')
+    expect(html).toContain('1.25')
+    expect(html).toContain('Not enough calls yet')
+    expect(renderToStaticMarkup(<MetricsView metrics={METRICS} mode="roleplay" />)).not.toContain(
+      '50% → 75%',
+    )
+    const none = { ...METRICS, lessons: { min_words: 300, skills: [] } }
+    expect(renderToStaticMarkup(<MetricsView metrics={none} />)).not.toContain('Lessons</h2>')
+    expect(renderToStaticMarkup(<MetricsView metrics={none} mode="lesson" />)).toContain(
+      'No lesson with exercises yet',
+    )
+    const old = { ...METRICS, lessons: undefined }
+    expect(renderToStaticMarkup(<MetricsView metrics={old} />)).not.toContain('Lessons</h2>')
   })
 
   it('has an empty state', () => {

@@ -667,3 +667,45 @@ En 6 planes con el modelo real, las explicaciones citaron todos los ejemplos y l
 - **Decisión:** se queda Kokoro, como estaba, y las opciones de voz se revisan al final del proyecto. Gemini sumaría cerca de 1 s a cada respuesta y multiplicaría por 5 a 10 el costo de una lección. Usarla solo en las líneas preparadas de la lección pondría dos voces distintas en la misma llamada.
 
 **Pendiente:** algunas correcciones viejas del analizador son discutibles (cambian una expresión correcta por otra que también lo es). El plan debería descartarlas y no siempre lo hace. La fase 4b mide al evaluador de ejercicios con un set etiquetado.
+
+## Fase 4b (evaluación de las lecciones)
+
+**Qué se hizo:**
+
+- *Set de casos.* [drill_cases.yaml](../apps/api/eval/drill_cases.yaml): 35 respuestas inventadas (ninguna sale de llamadas reales) de 10 habilidades y los 3 tipos de ejercicio. Hay respuestas correctas distintas a la esperada, errores ajenos a la habilidad, respuestas a medias, muletillas, frases cortadas, segundos intentos, preguntas a Aria y español.
+- *Script* [eval_drills.py](../apps/api/scripts/eval_drills.py). Usa el mismo evaluador, nivel y felicitaciones que una lección. Califica 5 respuestas a la vez: 105 calificaciones tardan unos 20 s.
+- *`/metrics`.* Filtro *Lesson* y sección *Lessons*: aciertos al primer intento lección por lección, y errores por cada 100 palabras antes y después de la primera lección.
+- *Perfil.* Cada habilidad con repaso dice cuándo toca ("Review due", "Review in 3 days") y su caja.
+
+**Resultados** (Gemini 3.5 Flash-Lite, 3 vueltas por caso):
+
+| Prompt | Set | Exactitud | Injustas | Elogios falsos |
+|---|---|---|---|---|
+| Original | 35 casos | 84.8 % | 3 | 0 |
+| Primer ajuste | 35 casos | 91.4 % | 5 | 0 |
+| Final | 35 casos | **98.1 %** | 1 | 0 |
+| Original | 20 casos nuevos (A) | 81.7 % | 4 | 2 |
+| Primer ajuste | 20 casos nuevos (A) | 86.7 % | 1 | 3 |
+| Final | 20 casos nuevos (A) | 95.0 % | 0 | 3 |
+| Final | 18 casos nuevos (B) | **98.1 %** | 0 | 0 |
+
+El prompt se ajustó viendo los fallos del set, así que su exactitud ahí sale optimista. Por eso se midió también con casos nuevos. El grupo A sirvió para el segundo ajuste; el B no se usó para ajustar nada.
+
+**Ajustes a `drill_eval.md`:**
+
+- `partially_correct` es mostrar parte de la estructura (un verbo de dos, "Did you went?"). Acertar en otra cosa, como el tiempo verbal, no cuenta si falta lo que se practica.
+- Una respuesta corta y natural a un `use` es correcta aunque no tenga verbo ("To the beach.").
+- En un `fix`, vale cualquier oración natural sin el error, también con otra palabra.
+- El signo de interrogación lo pone la transcripción: no convierte una afirmación en pregunta.
+- Una frase en inglés que se queda a medias es un intento.
+
+**Problemas encontrados:**
+
+- *Retroalimentación cortada.* En 1 de unas 550 calificaciones, el modelo cerró la frase en "You used " y dejó vacío el español. Ahora el esquema lo rechaza y se vuelve a pedir.
+- *El mínimo de palabras era muy bajo.* La idea era 300, pero con datos reales una habilidad tiene cerca de un error cada 1,000 palabras: con 300 saldría casi siempre 0 después de la lección y parecería una mejora. Se subió a 1,000.
+
+**Lo que sigue fallando:** "He can drive?" como pregunta se da por buena las 3 veces (en inglés hablado se usa, pero no practica la inversión). "Rice and chicken." a "What did you eat yesterday?" salió mal 1 de 3 veces.
+
+**Prueba E2E** (Edge emulando un iPhone por Tailscale y la computadora a 1280 px): el filtro *Lesson* trae solo lecciones, la sección aparece en *All* y *Lesson* y no en *Roleplay*, el perfil muestra los repasos, nada se sale de lo ancho, los controles del celular miden al menos 44 px y no hubo errores en la consola.
+
+**Costo:** $0.19 de evaluaciones, más de los $0.10 estimados, por las vueltas extra con casos nuevos. El gasto total va en $2.35 de $5.

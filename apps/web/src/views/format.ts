@@ -1,5 +1,7 @@
 /** Number and date formats shared by the profile and metrics views. */
 
+import { formatDue } from '../call/lesson'
+
 export function formatMs(ms: number | null): string {
   return ms === null ? '—' : `${Math.round(ms).toLocaleString('en-US')} ms`
 }
@@ -24,6 +26,11 @@ export function formatDate(iso: string): string {
 
 export function formatNumber(value: number | null, digits = 0): string {
   return value === null ? '—' : value.toFixed(digits)
+}
+
+/** "Review due", "Review tomorrow", "Review in 7 days"… */
+export function reviewText(nextDue: string, now: Date = new Date()): string {
+  return new Date(nextDue) <= now ? 'Review due' : `Review ${formatDue(nextDue, now)}`
 }
 
 /** "Free talk", "Roleplay" or "Lesson". */
