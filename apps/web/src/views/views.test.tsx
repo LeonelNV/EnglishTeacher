@@ -113,6 +113,17 @@ describe('MetricsView', () => {
     expect(html).toContain('$0.8800 of $5.00')
   })
 
+  it('compares the voices and shows the characters used this month', () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />)
+    expect(html).toContain('Leda (Google)')
+    expect(html).toContain('Heart (Kokoro)')
+    expect(html).toContain('12,345 of 900,000 characters')
+    const local = renderToStaticMarkup(<MetricsView metrics={{ ...METRICS, voice_chars: null }} />)
+    expect(local).not.toContain('this month')
+    const old = { ...METRICS, voices: undefined, voice_chars: undefined }
+    expect(renderToStaticMarkup(<MetricsView metrics={old} />)).not.toContain('Leda')
+  })
+
   it('tags benchmark and test runs', () => {
     const [call] = METRICS.per_session
     const tagged = { ...METRICS, per_session: [{ ...call, test: true }] }

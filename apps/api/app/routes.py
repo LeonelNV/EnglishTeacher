@@ -53,7 +53,16 @@ def metrics(
     store = container.store
     recent = store.recent_sessions_with_metrics(USER_ID, sessions or None, mode)
     ids = [s.id for s in recent]
-    view = metrics_view(recent, store.turn_metrics_of(ids), store.llm_calls_of(ids))
+    view = metrics_view(
+        recent, store.turn_metrics_of(ids), store.llm_calls_of(ids), store.speech_calls_of(ids)
+    )
+    speaker = container.tts
+    # Only a cloud voice has a monthly limit.
+    view["voice_chars"] = (
+        {"month": speaker.month_chars(), "limit": speaker.monthly_chars}
+        if speaker is not None and speaker.monthly_chars
+        else None
+    )
     # Every lesson, whatever the filter: progress shows over time.
     min_words = container.settings.lesson_metrics_min_words
     view["lessons"] = {

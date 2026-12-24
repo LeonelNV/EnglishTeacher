@@ -13,6 +13,7 @@ from app.models import (
     LessonSession,
     LLMCall,
     Session,
+    SpeechCall,
     TurnMetrics,
 )
 from app.services.scenarios import call_mode
@@ -117,10 +118,34 @@ def llm_usage(calls: Sequence[LLMCall]) -> list[dict[str, Any]]:
     return usage
 
 
+def voice_usage(calls: Sequence[SpeechCall]) -> list[dict[str, Any]]:
+    """Per voice: sentences spoken and time to make each one, errors, and how many it
+    spoke as the backup of another voice."""
+    by_voice: dict[tuple[str, str], list[SpeechCall]] = defaultdict(list)
+    for call in calls:
+        by_voice[call.provider, call.voice].append(call)
+    usage = []
+    for (provider, voice), group in sorted(by_voice.items(), key=lambda kv: -len(kv[1])):
+        times = [c.total_ms for c in group if c.status == "ok"]
+        usage.append(
+            {
+                "provider": provider,
+                "voice": voice,
+                "sentences": len(times),
+                "p50_ms": _rounded(percentile(times, 50)),
+                "p95_ms": _rounded(percentile(times, 95)),
+                "errors": sum(1 for c in group if c.status == "error"),
+                "as_backup": sum(1 for c in group if c.status == "ok" and c.backup_reason),
+            }
+        )
+    return usage
+
+
 def metrics_view(
     sessions: Sequence[Session],
     turn_metrics: Sequence[tuple[str, TurnMetrics]],
     calls: Sequence[LLMCall],
+    speech: Sequence[SpeechCall] = (),
 ) -> dict[str, Any]:
     """`/api/metrics` payload. `sessions`: newest first; `turn_metrics`: (session id,
     metrics) of their turns; `calls`: their LLM calls."""
@@ -158,6 +183,7 @@ def metrics_view(
         "by_origin": latency_by_origin(sessions, by_session),
         "per_session": per_session,
         "llm": llm_usage(calls),
+        "voices": voice_usage(speech),
     }
 
 

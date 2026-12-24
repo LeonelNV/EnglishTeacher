@@ -19,6 +19,7 @@ from app.models import (
     SkillObservation,
     SkillReview,
     SkillState,
+    SpeechCall,
     Turn,
     TurnMetrics,
 )
@@ -179,6 +180,20 @@ class Store:
         with self._db() as db:
             total = db.exec(select(func.coalesce(func.sum(LLMCall.cost_usd), 0.0))).one()
             return float(total)
+
+    def add_speech_call(self, call: SpeechCall) -> None:
+        with self._db() as db:
+            db.add(call)
+            db.commit()
+
+    def speech_chars_since(self, provider: str, since: datetime) -> int:
+        """Characters sent to a voice provider; failed and cancelled requests count too
+        (they may be billed)."""
+        with self._db() as db:
+            query = select(func.coalesce(func.sum(SpeechCall.chars), 0)).where(
+                SpeechCall.provider == provider, SpeechCall.created_at >= since
+            )
+            return int(db.exec(query).one())
 
     def turns(self, session_id: str) -> list[Turn]:
         with self._db() as db:
@@ -363,6 +378,11 @@ class Store:
         with self._db() as db:
             query = select(LLMCall).where(col(LLMCall.session_id).in_(session_ids))
             return list(db.exec(query.order_by(col(LLMCall.id))))
+
+    def speech_calls_of(self, session_ids: Sequence[str]) -> list[SpeechCall]:
+        with self._db() as db:
+            query = select(SpeechCall).where(col(SpeechCall.session_id).in_(session_ids))
+            return list(db.exec(query.order_by(col(SpeechCall.id))))
 
     # --- cleaning the profile (scripts/profile_cleanup.py) ------------------------
 

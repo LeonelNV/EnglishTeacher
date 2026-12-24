@@ -112,4 +112,25 @@ export const METRICS: MetricsData = {
     },
   ],
   budget: { spent_usd: 0.88, limit_usd: 5 },
+  voices: [
+    {
+      provider: 'google',
+      voice: 'en-US-Chirp3-HD-Leda',
+      sentences: 40,
+      p50_ms: 652.3,
+      p95_ms: 1480,
+      errors: 2,
+      as_backup: 0,
+    },
+    {
+      provider: 'kokoro',
+      voice: 'af_heart',
+      sentences: 3,
+      p50_ms: 131.4,
+      p95_ms: 150,
+      errors: 0,
+      as_backup: 3,
+    },
+  ],
+  voice_chars: { month: 12345, limit: 900000 },
 }

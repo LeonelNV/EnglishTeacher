@@ -12,7 +12,7 @@ A voice English tutor with a 2D avatar, on your computer or your phone. You talk
 
 ## Features
 
-- **Voice call in the browser.** Voice activity detection in the browser, speech to text (faster-whisper `small.en`, with a second pass by `large-v3-turbo` when it is unsure of a word, which catches names and Spanish words), a streaming LLM tutor, and text to speech (Kokoro) one sentence at a time. You can interrupt Aria (barge-in), and she waits when your sentence sounds unfinished ("so right now I'm... uh...").
+- **Voice call in the browser.** Voice activity detection in the browser, speech to text (faster-whisper `small.en`, with a second pass by `large-v3-turbo` when it is unsure of a word, which catches names and Spanish words), a streaming LLM tutor, and text to speech one sentence at a time, with Kokoro (local and free) or a [Google Cloud voice](#a-more-natural-voice). You can interrupt Aria (barge-in), and she waits when your sentence sounds unfinished ("so right now I'm... uh...").
 - **An avatar that reacts.** Aria listens, nods during your pauses, thinks, and talks with the emotion the tutor wrote for each sentence (`[happy]`, `[curious]`, `[surprised]`…).
 - **Corrections without interrupting.** Each answer is transcribed again with a more literal Whisper model and analyzed in the background. The correction shows up under your message with a short explanation in Spanish. When you hang up, you get a summary of the call.
 - **Roleplay.** Eight real-life scenes (a restaurant, airport check-in, a pharmacy, an IT job interview…), each with goals to reach, at the level you pick (A2 to C1): higher levels bring more and harder goals, and Aria talks and pushes back accordingly. Aria plays her role without stepping out of it, brings in a complication halfway through and closes the scene once every goal is met. A goal checklist fills in as you talk; if you get stuck, a hint shows a useful phrase with its Spanish translation.
@@ -31,7 +31,7 @@ A voice English tutor with a 2D avatar, on your computer or your phone. You talk
 flowchart LR
   Mic["Browser<br/>microphone + VAD"]
   subgraph API["API · FastAPI"]
-    STT["STT<br/>faster-whisper small.en"] -- text --> Tutor["Tutor<br/>sentences + emotions"] -- "one sentence<br/>at a time" --> TTS["TTS<br/>Kokoro"]
+    STT["STT<br/>faster-whisper small.en"] -- text --> Tutor["Tutor<br/>sentences + emotions"] -- "one sentence<br/>at a time" --> TTS["TTS<br/>Kokoro · Google Cloud"]
     Analysis["Background analysis<br/>Whisper large-v3-turbo<br/>+ analyzer LLM"] --> DB[("SQLite<br/>errors, skills,<br/>metrics, spend")]
   end
   Player["Browser<br/>audio + Aria's avatar"]
@@ -206,6 +206,21 @@ TUTOR_REASONING_EFFORT=
 
 From Docker, use `http://host.docker.internal:11434/v1`. More details (reasoning effort per provider, Bedrock regions) are in [docs/arquitectura.md](docs/arquitectura.md).
 
+### A more natural voice
+
+Aria speaks with Kokoro by default: it runs on your GPU and costs nothing. She can also use a [Chirp 3: HD](https://cloud.google.com/text-to-speech/pricing) voice from Google Cloud, which sounds more natural and makes each answer start about 0.4 s later:
+
+1. In a Google Cloud project with billing on, enable the [Cloud Text-to-Speech API](https://console.cloud.google.com/apis/library/texttospeech.googleapis.com) and create an API key restricted to it.
+2. In `.env`:
+
+   ```
+   TTS_PROVIDER=google
+   GOOGLE_TTS_API_KEY=your-key
+   GOOGLE_TTS_VOICE=en-US-Chirp3-HD-Leda
+   ```
+
+Kokoro stays loaded as the backup: it speaks when Google fails or takes more than 3 seconds. The first million characters a month are free (hundreds of calls), and Kokoro takes over at 900,000 (`GOOGLE_TTS_MONTHLY_CHARS`). The app only counts its own characters, so set a budget alert if you use the API elsewhere. The metrics page shows each voice's times and the characters used. To go back, set `TTS_PROVIDER=kokoro`. What Aria says is sent to Google; your voice isn't.
+
 ### Test calls
 
 Benchmarks and browser sessions opened with `?test` (for example `http://localhost:8080/?test`) are saved and analyzed, but they never change your profile; the metrics page tags them *Test*. To mark older calls as tests and rebuild the profile from the real ones, use `scripts/profile_cleanup.py` (`list`, `mark-test`, `mark-real`, `rebuild`; it backs up the database first).
@@ -249,7 +264,7 @@ Good to know:
 ```
 apps/
   api/   FastAPI · Python 3.11 · uv · SQLModel · ruff · mypy · pytest
-    app/providers/   LLM, STT (faster-whisper) and TTS (Kokoro)
+    app/providers/   LLM, STT (faster-whisper) and TTS (Kokoro, Google Cloud)
     app/services/    tutor, sentence parser, LLM client, pricing, analyzer, fluency, profile
     app/ws/          WebSocket session (voice pipeline, barge-in), analysis and protocol
     app/prompts/     prompts in Markdown (tutor and one per mode, history summary, analyzer, goals, lesson plan, exercise grading)
@@ -306,6 +321,7 @@ The [v2 plan](PLAN_V2.md) (in Spanish) adds call modes and the phone app:
 - [x] **4a. Lessons:** a skill picked from your profile, warm-up, explanation with your own mistakes, 4 spoken exercises graded on the spot, spaced review.
 - [x] **4b. Lesson evaluation:** a labeled set of exercise answers, the grader's accuracy, lesson progress in `/metrics` and review dates in the profile.
 - [x] **5. Polish and release:** this README, demo recordings, latency by origin, first lesson results, a fresh-clone check and a privacy review.
+- [x] **After the release: a more natural voice.** Google Cloud Chirp 3: HD, with Kokoro as the backup and a monthly character limit.
 
 ## License
 

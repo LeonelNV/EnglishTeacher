@@ -6,11 +6,13 @@ from dataclasses import dataclass
 
 from app.config import Settings
 from app.db import Store, make_engine
+from app.providers.google_tts import GoogleTTS
 from app.providers.llm import LLMProvider, build_provider
 from app.providers.stt import SecondOpinionSTT, STTProvider
 from app.providers.tts import TTSProvider
 from app.services.llm_client import BudgetGuard, LLMClient
 from app.services.pricing import load_pricing, resolve_price
+from app.services.speaker import Speaker
 from app.services.tutor import Persona
 
 ProviderFactory = Callable[..., LLMProvider]
@@ -34,14 +36,15 @@ class Container:
     drill_llm: LLMClient | None = None
     # None when the setting is "none": voice turns are refused, text still works.
     stt: STTProvider | None = None
-    tts: TTSProvider | None = None
+    tts: Speaker | None = None
     # Literal transcription for the error analysis (keeps the learner's own grammar);
     # None: the analysis uses the conversation transcript.
     analysis_stt: STTProvider | None = None
 
 
 def build_speech(settings: Settings) -> tuple[STTProvider | None, TTSProvider | None]:
-    """Loads and warms up the speech models (tens of seconds the first time: downloads)."""
+    """Loads and warms up the speech models (tens of seconds the first time: downloads).
+    The TTS is always the local one: with a cloud voice, it is the backup."""
     stt: STTProvider | None = None
     tts: TTSProvider | None = None
     if settings.stt_provider == "local":
@@ -52,13 +55,33 @@ def build_speech(settings: Settings) -> tuple[STTProvider | None, TTSProvider | 
         )
         whisper.warm_up()
         stt = whisper
-    if settings.tts_provider == "kokoro":
+    if settings.tts_provider != "none":
         from app.providers.tts import KokoroTTS
 
         kokoro = KokoroTTS(settings.tts_voice, settings.tts_speed, settings.tts_device)
         kokoro.warm_up()
         tts = kokoro
     return stt, tts
+
+
+def build_speaker(settings: Settings, local: TTSProvider, store: Store) -> Speaker:
+    if settings.tts_provider != "google":
+        return Speaker(local, record=store.add_speech_call)
+    if not settings.google_tts_api_key:
+        raise ValueError("TTS_PROVIDER=google needs GOOGLE_TTS_API_KEY (see .env.example)")
+    cloud = GoogleTTS(
+        settings.google_tts_api_key,
+        settings.google_tts_voice,
+        settings.tts_speed,
+        settings.google_tts_timeout_s,
+    )
+    return Speaker(
+        cloud,
+        backup=local,
+        record=store.add_speech_call,
+        chars_since=store.speech_chars_since,
+        monthly_chars=settings.google_tts_monthly_chars,
+    )
 
 
 def build_analysis_stt(settings: Settings) -> STTProvider | None:
@@ -181,6 +204,6 @@ def build_container(
         ),
         persona=Persona(s.character_name, s.character_persona),
         stt=stt,
-        tts=tts,
+        tts=build_speaker(s, tts, store) if tts is not None else None,
         analysis_stt=analysis_stt,
     )

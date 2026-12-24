@@ -147,6 +147,14 @@ class TurnTiming:
 
 
 @dataclass
+class Speech:
+    """The audio of one sentence, being made: (PCM16, ms it took)."""
+
+    idx: int
+    audio: asyncio.Task[tuple[bytes, float]]
+
+
+@dataclass
 class Reply:
     idx: int
     sentences: list[Sentence] = field(default_factory=list)  # sent to the client
@@ -1207,7 +1215,8 @@ class ConversationSession:
         turn_id_var.set(idx)
         ctx = CallContext(session_id=self.session_id, turn_idx=idx)
         llm_start = time.perf_counter()
-        speech_queue: asyncio.Queue[Sentence | None] = asyncio.Queue()
+        speech_queue: asyncio.Queue[Speech | None] = asyncio.Queue()
+        speeches: list[Speech] = []
         speaker = (
             asyncio.create_task(self._speak(idx, speech_queue, timing))
             if self._c.tts is not None
@@ -1234,7 +1243,12 @@ class ConversationSession:
                             "emotion": sentence.emotion.value,
                         }
                     )
-                    speech_queue.put_nowait(sentence)
+                    if speaker is not None:
+                        # Starts now, not after the sentences before it: a cloud voice
+                        # makes several at once.
+                        speech = Speech(sentence.idx, asyncio.create_task(self._voice(sentence)))
+                        speeches.append(speech)
+                        speech_queue.put_nowait(speech)
             if not reply.sentences:
                 await self._error("The tutor gave an empty answer. Please try again.")
             if speaker is not None:
@@ -1249,7 +1263,9 @@ class ConversationSession:
         finally:
             if speaker is not None and not speaker.done():
                 speaker.cancel()
-                await asyncio.gather(speaker, return_exceptions=True)
+                for speech in speeches:
+                    speech.audio.cancel()
+                await asyncio.gather(speaker, *(s.audio for s in speeches), return_exceptions=True)
             # From here on the reply is final: a new turn waits for it instead of cancelling.
             self._generating = False
             if reply.sentences:
@@ -1261,21 +1277,26 @@ class ConversationSession:
                     end["closing"] = True
                 await self._send(end)
 
-    async def _speak(
-        self, idx: int, queue: asyncio.Queue[Sentence | None], timing: TurnTiming
-    ) -> None:
-        """Synthesizes the sentences in order and sends each one as soon as it is ready."""
+    async def _voice(self, sentence: Sentence) -> tuple[bytes, float]:
+        """The audio of a sentence and the ms it took."""
         assert self._c.tts is not None
-        while (sentence := await queue.get()) is not None:
-            start = time.perf_counter()
+        start = time.perf_counter()
+        pcm = await self._c.tts.synthesize(sentence.text, self._speech_speed)
+        return pcm, _ms_since(start)
+
+    async def _speak(
+        self, idx: int, queue: asyncio.Queue[Speech | None], timing: TurnTiming
+    ) -> None:
+        """Sends the audio of the sentences in order, each one as soon as it is ready."""
+        while (speech := await queue.get()) is not None:
             try:
-                pcm = await self._c.tts.synthesize(sentence.text, self._speech_speed)
+                pcm, ms = await speech.audio
             except Exception:
-                log.exception("tts failed", extra={"idx": sentence.idx})
+                log.exception("tts failed", extra={"idx": speech.idx})
                 continue  # the text is already on screen; skip its audio
             if timing.tts_first_audio_ms is None:
-                timing.tts_first_audio_ms = _ms_since(start)
-            await self._send_bytes(pack_audio_frame(idx, sentence.idx, pcm))
+                timing.tts_first_audio_ms = ms
+            await self._send_bytes(pack_audio_frame(idx, speech.idx, pcm))
             if timing.end_to_first_audio_ms is None:
                 timing.end_to_first_audio_ms = _ms_since(timing.received_at)
 

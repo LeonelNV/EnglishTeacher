@@ -113,6 +113,17 @@ export interface LessonSkill {
   after: ErrorRate
 }
 
+export interface VoiceUsage {
+  provider: string
+  voice: string
+  sentences: number
+  p50_ms: number | null
+  p95_ms: number | null
+  errors: number
+  /** Sentences it spoke because the main voice couldn't. */
+  as_backup: number
+}
+
 export interface MetricsData {
   sessions: number
   turns: number
@@ -124,6 +135,10 @@ export interface MetricsData {
   lessons?: { min_words: number; skills: LessonSkill[] }
   llm: LlmUsage[]
   budget: { spent_usd: number; limit_usd: number }
+  /** Not sent by a server older than the cloud voice. */
+  voices?: VoiceUsage[]
+  /** Characters sent to the cloud voice this month; null with a local voice. */
+  voice_chars?: { month: number; limit: number } | null
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

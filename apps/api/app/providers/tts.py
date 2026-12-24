@@ -1,4 +1,5 @@
-"""Text to speech. `KokoroTTS` runs Kokoro-82M locally (PLAN_V1.md, section 3)."""
+"""Text to speech. `KokoroTTS` runs Kokoro-82M locally (PLAN_V1.md, section 3);
+`GoogleTTS` (google_tts.py) is the cloud voice."""
 
 import asyncio
 import logging
@@ -14,7 +15,9 @@ log = logging.getLogger(__name__)
 
 class TTSProvider(Protocol):
     name: str
+    voice: str
     sample_rate: int
+    parallel: bool  # can make several sentences at once
 
     async def synthesize(self, text: str, speed: float = 1.0) -> bytes:
         """Returns PCM16 little-endian mono at `sample_rate`. `speed`: relative to the
@@ -25,6 +28,7 @@ class TTSProvider(Protocol):
 class KokoroTTS:
     name = "kokoro"
     sample_rate = TTS_SAMPLE_RATE
+    parallel = False
 
     def __init__(self, voice: str, speed: float, device: str) -> None:
         from kokoro import KPipeline  # heavy import: only with the speech group
@@ -34,7 +38,7 @@ class KokoroTTS:
         self._pipeline: Any = KPipeline(
             lang_code=voice[0], repo_id="hexgrad/Kokoro-82M", device=device
         )
-        self._voice = voice
+        self.voice = voice
         self._speed = speed
         self._lock = asyncio.Lock()
         log.info(
@@ -52,7 +56,7 @@ class KokoroTTS:
     def _synthesize_sync(self, text: str, speed: float = 1.0) -> bytes:
         chunks = [
             result.audio.detach().cpu().numpy()
-            for result in self._pipeline(text, voice=self._voice, speed=self._speed * speed)
+            for result in self._pipeline(text, voice=self.voice, speed=self._speed * speed)
             if result.audio is not None
         ]
         if not chunks:
