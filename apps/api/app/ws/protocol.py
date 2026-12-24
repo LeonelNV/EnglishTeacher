@@ -10,7 +10,7 @@ MAX_USER_TEXT = 1000
 
 
 Origin = Literal["pc", "lan", "tailnet", "other"]
-Mode = Literal["free", "roleplay"]
+Mode = Literal["free", "roleplay", "lesson"]
 
 
 class SessionStart(BaseModel):
@@ -19,7 +19,8 @@ class SessionStart(BaseModel):
     session."""
 
     type: Literal["session.start"]
-    # "free": talk about `topic` (or anything); "roleplay": act out `scenario_id`.
+    # "free": talk about `topic` (or anything); "roleplay": act out `scenario_id`;
+    # "lesson": a lesson on the learner's weakest skills (the server picks them).
     mode: Mode = "free"
     topic: Annotated[str | None, Field(max_length=200)] = None
     scenario_id: Annotated[str | None, Field(max_length=64)] = None
@@ -77,6 +78,21 @@ class SessionPause(BaseModel):
     played_idx: Annotated[int | None, Field(ge=0)] = None
 
 
+class LessonSkipWarmup(BaseModel):
+    """Lesson: go straight to the explanation. Like barge-in, it says how much of the
+    reply in progress was heard."""
+
+    type: Literal["lesson.skip_warmup"]
+    turn_id: Annotated[int | None, Field(ge=0)] = None
+    played_idx: Annotated[int | None, Field(ge=0)] = None
+
+
+class LessonRepeat(BaseModel):
+    """Lesson: say the current exercise again. Only while nobody is talking."""
+
+    type: Literal["lesson.repeat"]
+
+
 class Pong(BaseModel):
     """Answer to the server's `ping` (network round trip)."""
 
@@ -92,6 +108,8 @@ ClientMessage = Annotated[
     | ClientMetrics
     | SessionEnd
     | SessionPause
+    | LessonSkipWarmup
+    | LessonRepeat
     | Pong,
     Field(discriminator="type"),
 ]

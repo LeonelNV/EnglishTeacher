@@ -8,8 +8,8 @@ import { isEmotion, type Emotion } from '../avatar/emotions'
 /** Where the browser opened the app (latency by origin on the metrics page). */
 export type AppOrigin = 'pc' | 'lan' | 'tailnet' | 'other'
 
-/** Free talk about a topic, or a roleplay scene (PLAN_V2.md, sections 5 and 7). */
-export type CallMode = 'free' | 'roleplay'
+/** Free talk about a topic, a roleplay scene or a lesson (PLAN_V2.md, sections 5 to 7). */
+export type CallMode = 'free' | 'roleplay' | 'lesson'
 
 /** A roleplay's level, which the learner picks. */
 export type Level = 'A2' | 'B1' | 'B2' | 'C1'
@@ -42,6 +42,10 @@ export type ClientMessage =
   /** The app went to the background: stop for now (resumable), dropping unheard audio. */
   | { type: 'session.pause'; turn_id?: number; played_idx?: number | null }
   | { type: 'pong'; id: number }
+  /** Lesson: go straight to the explanation (stops Aria like barge-in). */
+  | { type: 'lesson.skip_warmup'; turn_id?: number; played_idx?: number | null }
+  /** Lesson: say the current exercise again (only while nobody is talking). */
+  | { type: 'lesson.repeat' }
 
 export interface AudioCapabilities {
   /** The server transcribes speech (STT enabled). */
@@ -106,10 +110,115 @@ export interface RoleplaySummary {
   phrases: Phrase[]
 }
 
+/** A lesson's phases, in order (PLAN_V2.md, section 6.3). */
+export type LessonPhase = 'warmup' | 'explanation' | 'practice' | 'wrap_up'
+
+/** How the evaluator rated a drill answer. */
+export type DrillResult = 'correct' | 'partially_correct' | 'incorrect' | 'not_an_attempt'
+
+/** Why a skill was chosen: its review is due, it's the weakest, or there's no data yet. */
+export type LessonReason = 'due' | 'weakest' | 'starter'
+
+export interface LessonExample {
+  original: string
+  correction: string
+  explanation_es: string
+}
+
+/** The whole state of a lesson, sent whenever it changes. */
+export interface LessonUpdate {
+  type: 'lesson.update'
+  phase: LessonPhase
+  skills: { skill: string; area: Area; reason: LessonReason; score: number | null }[]
+  /** Built from common mistakes of Spanish speakers: no data of the learner's own yet. */
+  starter: boolean
+  warmup_s: number
+  /** Seconds of warm-up left when this was sent (0 after the warm-up). */
+  warmup_left_s: number
+  /** Added by the app when it arrives: Date.now() at the end of the warm-up. */
+  warmup_ends_at?: number
+  /**
+   * Applies once Aria starts saying this sentence (the reply arrives long before it is
+   * heard): the rule card stays until she gets to the first drill.
+   */
+  starts_at?: { turn_id: number; idx: number }
+  /** The plan (explanation and drills) is ready. */
+  ready: boolean
+  /** The rule card, from the explanation on. */
+  explanation:
+    | {
+        skill: string
+        title_es: string
+        rule_es: string
+        /** The examples are the learner's own errors (else common mistakes). */
+        own_examples: boolean
+        examples: LessonExample[]
+      }[]
+    | null
+  /** The drill to answer now (null outside the practice). */
+  drill: {
+    n: number
+    skill: string
+    type: 'transform' | 'use' | 'fix'
+    shown: string
+    /** What Aria says to set the task. */
+    instruction: string
+    /** The task in Spanish (empty in lessons planned before it existed). */
+    task_es: string
+    /** 1, or 2 for the second (and last) try. */
+    attempt: number
+  } | null
+  attempts: {
+    n: number
+    attempt: number
+    skill: string
+    answer: string
+    result: DrillResult
+    feedback_es: string
+  }[]
+  /** Drills right on the first try so far. */
+  right: number
+  drills: number
+}
+
+/** The lesson part of the call summary. */
+export interface LessonSummary {
+  /** The practice was finished. */
+  complete: boolean
+  starter: boolean
+  right: number
+  done: number
+  drills: number
+  skills: {
+    skill: string
+    area: Area
+    reason: LessonReason
+    title_es: string | null
+    score_before: number | null
+    score_after: number | null
+    /** Spaced review: the skill's box and next review (null: none yet). */
+    box: number | null
+    next_due: string | null
+    /** Null: the practice wasn't finished. */
+    passed: boolean | null
+  }[]
+  results: {
+    n: number
+    skill: string
+    shown: string
+    result: DrillResult
+    first_result: DrillResult
+    tries: number
+    answer: string
+  }[]
+}
+
 export interface SessionSummary {
   type: 'session.summary'
   /** Roleplay calls only. */
   roleplay?: RoleplaySummary
+  /** Lesson calls only. */
+  lesson?: LessonSummary
   strengths: { skill: string; area: Area | ''; count: number }[]
   focus_areas: {
     skill: string
@@ -136,8 +245,8 @@ export type ServerMessage =
       session_id: string
       resumed?: boolean
       audio: AudioCapabilities
-      /** Roleplay: seconds of silence before the call ends by itself once Aria said
-       * goodbye (0: never). When a hint shows depends on the level (GET /api/scenarios). */
+      /** Roleplay and lessons: seconds of silence before the call ends by itself once
+       * Aria said goodbye (0: never). When a hint shows depends on the level. */
       roleplay?: { end_after_s?: number }
     }
   /** turn_id is null (and text empty) when the audio had no intelligible speech. */
@@ -152,6 +261,7 @@ export type ServerMessage =
   | AnalysisResult
   /** Roleplay: the goals met so far (ids, in order) after each learner answer. */
   | { type: 'goals.update'; met: string[]; complete: boolean }
+  | LessonUpdate
   /** Sent after session.end, before the server closes the connection. */
   | SessionSummary
 
@@ -165,6 +275,7 @@ const SERVER_TYPES = new Set<string>([
   'session.summary',
   'ping',
   'goals.update',
+  'lesson.update',
 ])
 
 /** Parses a text frame from the server; returns null if it is not a known message. */
@@ -194,6 +305,10 @@ export function parseServerMessage(raw: string): ServerMessage | null {
   if (msg.type === 'goals.update') {
     const complete = (data as { complete?: unknown }).complete === true
     return Array.isArray(msg.met) ? { ...msg, complete } : null
+  }
+  if (msg.type === 'lesson.update') {
+    const ok = Array.isArray(msg.skills) && Array.isArray(msg.attempts)
+    return ok && typeof msg.phase === 'string' ? msg : null
   }
   if (msg.type === 'tutor.sentence' && !isEmotion(msg.emotion)) {
     return { ...msg, emotion: 'neutral' }

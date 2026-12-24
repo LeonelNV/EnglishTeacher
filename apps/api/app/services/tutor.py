@@ -3,13 +3,14 @@ and keeps the conversation memory (recent turns verbatim + a rolling summary).""
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from app.emotions import Emotion
 from app.logging_config import turn_id_var
 from app.providers.llm import ChatMessage
+from app.services.lessons import Lesson
 from app.services.llm_client import CallContext, LLMClient
 from app.services.prompts import render_prompt
 from app.services.roleplay import Scene
@@ -68,11 +69,13 @@ class Tutor:
         first_token_timeout: float = 0,
         on_summary: Callable[[str, int], Awaitable[None]] | None = None,
         scene: Scene | None = None,
+        lesson: Lesson | None = None,
     ) -> None:
         """`on_summary(summary, upto)`: called after each rolling-summary update, so it
         can be stored and a resumed call keeps its memory (see `restore`).
         `scene`: a roleplay call (its prompt follows the goals as they are met);
-        None: free talk about `topic`."""
+        `lesson`: a lesson call (its prompt follows the phase); neither: free talk
+        about `topic`."""
         self._llm = llm
         self._summarizer = summarizer
         self._persona = persona
@@ -83,6 +86,7 @@ class Tutor:
         self._first_token_timeout = first_token_timeout
         self._on_summary = on_summary
         self._scene = scene
+        self._lesson = lesson
         self.history: list[HistoryEntry] = []
         self.summary = ""
         self._summarized_upto = 0  # history[:_summarized_upto] is covered by `summary`
@@ -94,6 +98,9 @@ class Tutor:
         if self._scene is not None:
             mode = self._scene.prompt()
             level = self._scene.level
+        elif self._lesson is not None:
+            mode = self._lesson.prompt()
+            level = levels()[FREE_TALK_LEVEL]
         else:
             level = levels()[FREE_TALK_LEVEL]
             topic = f"The learner chose: {self._topic}." if self._topic else "Free conversation."
@@ -167,9 +174,19 @@ class Tutor:
                     self.history[i].content = ""
                 return
 
-    async def say(self, text: str) -> AsyncIterator[Sentence]:
-        """A scripted reply (a roleplay's opening line, with emotion tags): streamed and
-        stored like `respond`'s, without calling the model."""
+    def _store_reply(self, delivered: list[Sentence], merge: bool) -> None:
+        """Keeps what Aria said. `merge`: it continues her last entry (a reply made of
+        several parts), so the history never has two replies in a row."""
+        content = " ".join(s.tagged for s in delivered)
+        last = self.history[-1] if self.history else None
+        if merge and last is not None and last.role == "assistant" and last.content:
+            last.content = f"{last.content} {content}"
+        else:
+            self.history.append(HistoryEntry("assistant", content))
+
+    async def say(self, text: str, merge: bool = False) -> AsyncGenerator[Sentence]:
+        """A scripted reply (a roleplay's opening line, a lesson's explanation, with
+        emotion tags): streamed and stored like `respond`'s, without calling the model."""
         parser = SentenceParser()
         delivered: list[Sentence] = []
         try:
@@ -178,12 +195,15 @@ class Tutor:
                 yield sentence
         finally:
             if delivered:
-                content = " ".join(s.tagged for s in delivered)
-                self.history.append(HistoryEntry("assistant", content))
+                self._store_reply(delivered, merge)
 
     async def respond(
-        self, user_text: str | None, ctx: CallContext | None = None, note: str | None = None
-    ) -> AsyncIterator[Sentence]:
+        self,
+        user_text: str | None,
+        ctx: CallContext | None = None,
+        note: str | None = None,
+        merge: bool = False,
+    ) -> AsyncGenerator[Sentence]:
         """Streams the tutor's sentences. `user_text=None` answers what is already in the
         history (or produces the opening greeting when it is empty).
 
@@ -195,7 +215,8 @@ class Tutor:
         10-20 s before answering). If nothing comes, Aria says FALLBACK_REPLY.
 
         `note`: an app note for this reply only (e.g. CALL_RESUMED, a roleplay twist),
-        sent after the last user message and not kept in the history.
+        sent after the last user message and not kept in the history. `merge`: see
+        `_store_reply`.
         """
         if user_text is not None:
             self.add_user_message(user_text)
@@ -233,8 +254,7 @@ class Tutor:
                 yield FALLBACK_REPLY
         finally:
             if delivered:
-                content = " ".join(s.tagged for s in delivered)
-                self.history.append(HistoryEntry("assistant", content))
+                self._store_reply(delivered, merge)
             self._maybe_summarize()
 
     # --- rolling summary ----------------------------------------------------

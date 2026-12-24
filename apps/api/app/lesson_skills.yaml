@@ -1,0 +1,130 @@
+# Typical errors of Spanish speakers, per skill (PLAN_V2.md, section 6.2).
+#
+# A lesson teaches the learner's weakest skills with their own errors. Until there is
+# enough data (a skill needs 3 observations), it picks a skill from this list, in this
+# order, and uses these examples; the app tells the learner. They also fill in when a
+# chosen skill has no error of the learner's own to show.
+#
+# `original` is what a learner typically says, `correction` the natural form and
+# `explanation_es` why, in Spanish (shown on the lesson card).
+
+skills:
+  - skill: prepositions
+    examples:
+      - original: It depends of the weather.
+        correction: It depends on the weather.
+        explanation_es: 'En inglés se dice "depend on", no "depend of".'
+      - original: I'm good in cooking.
+        correction: I'm good at cooking.
+        explanation_es: 'Para decir que eres bueno en algo se usa "good at".'
+      - original: I arrived to the airport at six.
+        correction: I arrived at the airport at six.
+        explanation_es: 'Con lugares concretos se usa "arrive at" (o "arrive in" con ciudades y países), nunca "arrive to".'
+
+  - skill: missing_subject
+    examples:
+      - original: Is very expensive.
+        correction: It's very expensive.
+        explanation_es: 'En inglés toda oración necesita sujeto; cuando en español no hay ninguno, se usa "it".'
+      - original: Is raining a lot today.
+        correction: It's raining a lot today.
+        explanation_es: 'Para el clima también se usa "it" como sujeto.'
+      - original: Are many people in the park.
+        correction: There are many people in the park.
+        explanation_es: 'Para decir que algo existe ("hay") se usa "there is" o "there are".'
+
+  - skill: articles
+    examples:
+      - original: She is teacher.
+        correction: She is a teacher.
+        explanation_es: 'Con profesiones en singular se usa "a" o "an".'
+      - original: The life is hard sometimes.
+        correction: Life is hard sometimes.
+        explanation_es: 'Al hablar de algo en general (la vida, el amor, la música) no se usa "the".'
+      - original: I like the music from the eighties.
+        correction: I like music from the eighties.
+        explanation_es: 'Para gustos en general no se pone "the", aunque en español se diga "la música".'
+
+  - skill: third_person_s
+    examples:
+      - original: My sister work in a bank.
+        correction: My sister works in a bank.
+        explanation_es: 'En presente, con he, she, it o una sola persona, el verbo lleva -s.'
+      - original: He don't like coffee.
+        correction: He doesn't like coffee.
+        explanation_es: 'Con he, she o it la negación es "doesn''t", no "don''t".'
+      - original: The store open at nine.
+        correction: The store opens at nine.
+        explanation_es: 'Una cosa en singular también es tercera persona: el verbo lleva -s.'
+
+  - skill: past_simple_irregular
+    examples:
+      - original: I buyed a new phone last week.
+        correction: I bought a new phone last week.
+        explanation_es: '"Buy" es irregular: su pasado es "bought".'
+      - original: We goed to the beach on Sunday.
+        correction: We went to the beach on Sunday.
+        explanation_es: 'El pasado de "go" es "went".'
+      - original: She teached me how to drive.
+        correction: She taught me how to drive.
+        explanation_es: 'El pasado de "teach" es "taught".'
+
+  - skill: word_order
+    examples:
+      - original: I have a car red.
+        correction: I have a red car.
+        explanation_es: 'En inglés el adjetivo va antes del sustantivo.'
+      - original: I like very much the movie.
+        correction: I like the movie very much.
+        explanation_es: '"Very much" va al final, después de lo que te gusta.'
+      - original: Always I wake up early.
+        correction: I always wake up early.
+        explanation_es: 'Palabras como "always", "usually" y "never" van antes del verbo principal.'
+
+  - skill: questions
+    examples:
+      - original: Where you live?
+        correction: Where do you live?
+        explanation_es: 'Las preguntas en presente necesitan "do" o "does" antes del sujeto.'
+      - original: What means this word?
+        correction: What does this word mean?
+        explanation_es: 'Con "what", "where", "how" y similares se usa "does" y el verbo va sin -s al final.'
+      - original: Why she is angry?
+        correction: Why is she angry?
+        explanation_es: 'En las preguntas con "be", el verbo va antes del sujeto.'
+
+  - skill: countable_uncountable
+    examples:
+      - original: Can you give me an advice?
+        correction: Can you give me some advice?
+        explanation_es: '"Advice" no se cuenta en inglés: se dice "some advice" o "a piece of advice".'
+      - original: I need more informations.
+        correction: I need more information.
+        explanation_es: '"Information" no tiene plural en inglés.'
+      - original: We bought new furnitures.
+        correction: We bought new furniture.
+        explanation_es: '"Furniture" (muebles) es incontable: nunca lleva -s.'
+
+  - skill: false_friends
+    examples:
+      - original: Actually I work from home.
+        correction: Currently I work from home.
+        explanation_es: '"Actually" significa "en realidad"; "actualmente" se dice "currently" o "right now".'
+      - original: I assisted to a conference last month.
+        correction: I attended a conference last month.
+        explanation_es: '"Asistir a" un evento es "attend"; "assist" significa ayudar.'
+      - original: My boss asked me to realize the project.
+        correction: My boss asked me to carry out the project.
+        explanation_es: '"Realize" significa darse cuenta; "realizar" un proyecto es "carry out" o "do".'
+
+  - skill: gerund_infinitive
+    examples:
+      - original: I enjoy to dance.
+        correction: I enjoy dancing.
+        explanation_es: 'Después de "enjoy" el verbo va con -ing.'
+      - original: I'm thinking to move to another city.
+        correction: I'm thinking about moving to another city.
+        explanation_es: 'Después de una preposición (about, of, for) el verbo va con -ing.'
+      - original: I'm used to wake up early.
+        correction: I'm used to waking up early.
+        explanation_es: 'En "be used to" (estar acostumbrado a) el verbo va con -ing.'

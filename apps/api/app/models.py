@@ -152,3 +152,64 @@ class FluencyRecord(SQLModel, table=True):
     speaking_ms: float = 0
     transcript: str = ""
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class LessonSession(SQLModel, table=True):
+    """A lesson call (PLAN_V2.md, section 6): what it teaches and how far it got, so a
+    resumed call continues the lesson where it was."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    session_id: str = Field(foreign_key="session.id", unique=True, index=True)
+    # Comma-separated skill ids, in the order they are taught.
+    target_skills: str
+    # No data of the learner's own yet: built from typical errors of Spanish speakers.
+    starter: bool = False
+    # "warmup" | "explanation" | "practice" | "wrap_up"
+    phase: str = "warmup"
+    # JSON: when each phase started, in seconds since the lesson started.
+    phase_timings: str = "{}"
+    # JSON: the skills with their reason, score before and examples, and the lesson
+    # plan (explanation and drills) once it is ready.
+    details: str = "{}"
+    # The drill in progress (0-based), its attempt (1 or 2) and the first-try result
+    # of each drill done so far (comma-separated).
+    drill_idx: int = 0
+    attempt: int = 1
+    first_results: str = ""
+    # Set when the practice is over: the lesson moved the skills up a box (or back).
+    passed: bool | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class DrillAttempt(SQLModel, table=True):
+    """One spoken answer to a lesson drill and how the evaluator rated it."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    lesson_id: int = Field(foreign_key="lessonsession.id", index=True)
+    session_id: str = Field(foreign_key="session.id", index=True)
+    turn_id: int | None = Field(default=None, foreign_key="turn.id")
+    skill: str = Field(index=True)
+    drill_n: int  # 1-based position in the lesson
+    drill_type: str  # "transform" | "use" | "fix"
+    prompt: str  # what the learner saw on the drill card
+    expected: str  # a model answer
+    answer: str  # the literal transcript (or the typed text)
+    result: str  # "correct" | "partially_correct" | "incorrect" | "not_an_attempt"
+    uses_skill: bool = False
+    feedback: str = ""  # spoken, in English
+    feedback_es: str = ""
+    attempt_n: int = 1
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class SkillReview(SQLModel, table=True):
+    """Spaced review of a skill (Leitner, PLAN_V2.md, section 6.4): its box and when
+    the next lesson on it is due."""
+
+    user_id: str = Field(primary_key=True)
+    skill: str = Field(primary_key=True)
+    box: int = 1
+    next_due: datetime
+    # "passed" | "failed" (a lesson) | "call_error" (an error of it in a later call)
+    last_result: str
+    updated_at: datetime = Field(default_factory=utcnow)

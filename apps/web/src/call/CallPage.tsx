@@ -20,8 +20,9 @@ import {
 import { useMediaQuery, WIDE_QUERY } from '../design/useMediaQuery'
 import { useJson, type Loaded } from '../views/api'
 import { NavLinks, TabBar } from '../views/NavLinks'
-import type { CallMode, Level } from '../ws/protocol'
+import type { CallMode, LessonUpdate, Level } from '../ws/protocol'
 import { BottomSheet } from './BottomSheet'
+import { DrillCard, LessonCard, LessonPicker, LessonPill, RuleCard } from './LessonParts'
 import {
   callPhase,
   callReducer,
@@ -69,6 +70,23 @@ const PHASE_LABEL: Record<CallPhase, string> = {
  * phone (PLAN_V2.md, section 4.2) Aria fills the screen, the controls are at the
  * bottom in thumb reach and the transcript is a bottom sheet over her.
  */
+/** The sentence of Aria's whose audio is playing now, if any. */
+function playingText(state: CallState): string | null {
+  const playing = state.tutorAudio
+  if (!playing) return null
+  const entry = state.entries.find((e) => e.kind === 'tutor' && e.turnId === playing.turnId)
+  if (entry?.kind !== 'tutor') return null
+  return entry.sentences.find((s) => s.idx === playing.idx)?.text ?? null
+}
+
+/** Aria's size: smaller beside a scene or lesson cards. */
+function avatarClass(wide: boolean, scene: boolean, lesson: LessonUpdate | null): string {
+  if (wide) return scene || lesson ? 'w-44 lg:w-60' : 'w-44 sm:w-60'
+  if (!lesson) return 'w-52'
+  // On a phone the rule card is long: Aria shrinks so it doesn't cover her face.
+  return lesson.phase === 'explanation' ? 'w-28' : 'w-40'
+}
+
 export function CallPage() {
   const [state, dispatch] = useReducer(callReducer, initialCallState)
   const stateRef = useRef(state)
@@ -76,9 +94,10 @@ export function CallPage() {
   const listEndRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [topic, setTopic] = useState('')
-  const [mode, setMode] = useState<CallMode>(() =>
-    localStorage.getItem(MODE_KEY) === 'roleplay' ? 'roleplay' : 'free',
-  )
+  const [mode, setMode] = useState<CallMode>(() => {
+    const stored = localStorage.getItem(MODE_KEY)
+    return stored === 'roleplay' || stored === 'lesson' ? stored : 'free'
+  })
   const [scenarioId, setScenarioId] = useState(() => localStorage.getItem(SCENARIO_KEY) ?? '')
   const [level, setLevel] = useState<Level>(() => {
     const stored = localStorage.getItem(LEVEL_KEY)
@@ -97,6 +116,8 @@ export function CallPage() {
   const [sheetOpen, setSheetOpen] = useState(false)
   // Corrections already seen when the sheet last opened or closed.
   const [seenCorrections, setSeenCorrections] = useState(0)
+  // Lesson: "skip warm-up" was tapped in this call (the button goes away).
+  const [skipped, setSkipped] = useState(false)
   const wide = useMediaQuery(WIDE_QUERY)
   const nodding = useNod(state.userPauses)
   const hint = useHint(state, scene?.scenario ?? null, scene?.hintAfterS ?? 0)
@@ -161,6 +182,9 @@ export function CallPage() {
         scenario: atLevel(chosenScene, level),
         hintAfterS: catalog.data.levels.find((l) => l.id === level)?.hint_after_s ?? 0,
       })
+    } else if (mode === 'lesson') {
+      setup = { mode: 'lesson' }
+      setScene(null)
     } else {
       setup = { mode: 'free', topic: topic.trim() }
       setScene(null)
@@ -170,6 +194,7 @@ export function CallPage() {
     setTyping(false)
     setSheetOpen(false)
     setSeenCorrections(0)
+    setSkipped(false)
     hint.reset()
     callRef.current = new VoiceCall(dispatch, () => stateRef.current, setup)
   }
@@ -212,6 +237,15 @@ export function CallPage() {
 
   function hangUp() {
     callRef.current?.hangUp()
+  }
+
+  function skipWarmup() {
+    setSkipped(true)
+    callRef.current?.skipWarmup()
+  }
+
+  function repeatDrill() {
+    callRef.current?.repeatDrill()
   }
 
   const corrections = countCorrections(state)
@@ -291,6 +325,18 @@ export function CallPage() {
     </form>
   )
 
+  const lesson = state.status === 'paused' ? null : state.lesson
+  const canSkip = active && !skipped && lesson?.phase === 'warmup'
+  // "Repeat" only while nobody talks: it must never take the place of a reply.
+  const canRepeat =
+    active &&
+    lesson?.phase === 'practice' &&
+    lesson.drill !== null &&
+    !state.waitingForTutor &&
+    !state.userSpeaking &&
+    state.pendingSends === 0 &&
+    state.tutorAudio === null
+  const speaking = playingText(state)
   const met = state.goals?.met ?? []
   const sceneComplete = state.goals?.complete ?? false
   const hintCard = hint.current && <HintCard hint={hint.current} onClose={hint.close} />
@@ -309,7 +355,7 @@ export function CallPage() {
         muted={muted}
         level={audioLevel}
         ending={ending}
-        avatarClass={wide ? (scene ? 'w-44 lg:w-60' : 'w-44 sm:w-60') : 'w-52'}
+        avatarClass={avatarClass(wide, scene !== null, lesson)}
       />
     )
 
@@ -387,6 +433,21 @@ export function CallPage() {
               {stage}
               <div>{hintCard}</div>
             </div>
+          ) : lesson ? (
+            // The lesson and the drill on Aria's left, the rule card on her right.
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
+              <div className="flex flex-col gap-3">
+                <LessonCard lesson={lesson} canSkip={canSkip} onSkip={skipWarmup} />
+                <DrillCard
+                  lesson={lesson}
+                  speaking={speaking}
+                  canRepeat={canRepeat}
+                  onRepeat={repeatDrill}
+                />
+              </div>
+              {stage}
+              <RuleCard lesson={lesson} speaking={speaking} />
+            </div>
           ) : (
             stage
           )}
@@ -416,7 +477,8 @@ export function CallPage() {
           {/* Clips the closed sheet: below the container it would cover the call buttons. */}
           <div className="relative min-h-0 flex-1 overflow-hidden">
             <div
-              className="flex h-full flex-col items-center justify-center"
+              // A lesson's cards sit at the top: Aria goes lower to leave them room.
+              className={`flex h-full flex-col items-center ${lesson ? 'justify-end' : 'justify-center'}`}
               style={{ paddingBottom: SHEET_PEEK_PX + 8 }}
             >
               {stage}
@@ -426,6 +488,21 @@ export function CallPage() {
               <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-1 pt-1">
                 <GoalsPill scenario={scene.scenario} met={met} complete={sceneComplete} />
                 {hintCard}
+              </div>
+            )}
+            {lesson && (
+              <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-2 px-1 pt-1">
+                <LessonPill lesson={lesson} canSkip={canSkip} onSkip={skipWarmup} />
+                {lesson.phase === 'explanation' ? (
+                  <RuleCard lesson={lesson} compact speaking={speaking} />
+                ) : (
+                  <DrillCard
+                    lesson={lesson}
+                    speaking={speaking}
+                    canRepeat={canRepeat}
+                    onRepeat={repeatDrill}
+                  />
+                )}
               </div>
             )}
             <BottomSheet
@@ -738,9 +815,16 @@ function PausedPanel(props: { network: boolean; error: string | null; onContinue
 }
 
 const MODES: { mode: CallMode; title: string; text: string }[] = [
-  { mode: 'free', title: 'Free talk', text: 'Chat with Aria about anything.' },
-  { mode: 'roleplay', title: 'Roleplay', text: 'Act out a real-life scene with goals.' },
+  { mode: 'free', title: 'Free talk', text: 'Chat about anything.' },
+  { mode: 'roleplay', title: 'Roleplay', text: 'Act out a real-life scene.' },
+  { mode: 'lesson', title: 'Lesson', text: 'Work on a weak spot.' },
 ]
+
+const START_LABEL: Record<CallMode, string> = {
+  free: 'Start call',
+  roleplay: 'Start scene',
+  lesson: 'Start lesson',
+}
 
 function StartPanel(props: {
   ended: boolean
@@ -771,7 +855,7 @@ function StartPanel(props: {
         </h2>
         {props.notice && <p className="mt-2 text-sm text-wrong">{props.notice}</p>}
       </div>
-      <fieldset className="grid grid-cols-2 gap-2">
+      <fieldset className="grid min-w-0 grid-cols-3 gap-2">
         <legend className="sr-only">Kind of call</legend>
         {MODES.map((m) => {
           const checked = m.mode === props.mode
@@ -806,6 +890,8 @@ function StartPanel(props: {
           level={props.level}
           onLevelChange={props.onLevelChange}
         />
+      ) : props.mode === 'lesson' ? (
+        <LessonPicker />
       ) : (
         <label className="flex flex-col gap-1.5 text-sm font-medium text-muted">
           Topic (optional)
@@ -827,7 +913,7 @@ function StartPanel(props: {
           disabled={roleplay && !props.scenarioId}
           className="btn btn-accent py-3.5 text-lg"
         >
-          <PhoneIcon /> {roleplay ? 'Start scene' : 'Start call'}
+          <PhoneIcon /> {START_LABEL[props.mode]}
         </button>
         <p className="text-center text-xs text-muted">
           On a computer, use headphones: from its speakers, Aria can hear herself and stop talking.

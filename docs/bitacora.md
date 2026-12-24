@@ -597,3 +597,73 @@ Cada corrida completa (32 llamadas con juez) costó unos $0.17; las dos, $0.34. 
 - En la computadora, con teclado: *End* lleva a C1 y la flecha izquierda a B2. La llamada en C1 empieza con *0/6* y el resumen dice "· C1". Aria usó 13.6 palabras por oración.
 - La primera vez, la llamada en A2 se cortó con *disk I/O error* de SQLite: la evaluación corría en la PC al mismo tiempo y las dos escribían en `data/tutor.db`. La app se reconectó sola y la base de datos quedó íntegra (`integrity_check`: ok). La prueba se repitió sin la evaluación en paralelo, y el script avisa que no se corra mientras Docker atiende una llamada.
 
+
+## Fase 4a (lecciones)
+
+**Qué se hizo:**
+
+- *Un tercer modo, Lesson.* La tarjeta dice qué habilidad toca y por qué ("Your weakest skill · 41/100", "Due for review" o "A common one for Spanish speakers" si aún no hay datos). La lección tiene cuatro fases: 3 minutos de plática que lleva a usar la habilidad, una explicación corta con errores reales del aprendiz, 4 ejercicios hablados y un cierre. Diseño completo en [arquitectura.md](arquitectura.md).
+- *Ejercicios calificados al momento.* La respuesta se transcribe con el modelo literal (`large-v3-turbo`), un evaluador con temperatura 0 decide si está bien, a medias, mal o si no fue un intento, y Aria da la retroalimentación. Si estuvo mal, hay una segunda oportunidad. En pantalla: la fase, la tarjeta de la regla en español y la del ejercicio con el resultado de cada intento.
+- *Repaso espaciado.* Cajas de 1, 3, 7, 14 y 30 días. La lección sale bien con 80 % de los ejercicios bien al primer intento y sin errores de la habilidad en el calentamiento. Un error de una habilidad en repaso, en cualquier llamada, la regresa a mañana.
+- *Lecciones para empezar.* [lesson_skills.yaml](../apps/api/app/lesson_skills.yaml) tiene 10 errores típicos de quien habla español (preposiciones, sujeto omitido, artículos, la -s de tercera persona, pasados irregulares, orden de palabras, preguntas, contables, falsos amigos y gerundio o infinitivo), con 3 ejemplos cada uno.
+- Tablas nuevas: `LessonSession`, `DrillAttempt` y `SkillReview`. Configuración nueva en `.env` (`LESSON_*`).
+
+**Decisiones:**
+
+- Una habilidad por lección (configurable a 2): con 4 ejercicios, dos habilidades dejan dos ejercicios a cada una, muy poco para ver si se aprendió.
+- Una sola llamada al LLM escribe toda la lección y corre durante el calentamiento, así que no hay espera. Lo que Aria dice entre ejercicios lo arma el servidor con la retroalimentación del evaluador, sin una llamada más al tutor.
+- El primer intento de cada ejercicio cuenta para el puntaje de la habilidad (bien, o error leve o medio); el segundo, no.
+
+**Problemas que salieron en la prueba con el modelo real y su arreglo:**
+
+- *El plan falló dos veces seguidas* ("no rule card for ['collocations']"): el modelo nombró la habilidad de otra forma. Ahora los ids se comparan sin mayúsculas ni separadores, y si aun así no coinciden se toman en orden. El prompt pide el id exacto.
+- *La explicación empezaba con "Hello!"*, a media llamada. El prompt ya dice que no salude.
+- *La tarjeta de la regla enseñaba algo falso.* Primero copió la explicación del analizador de un error viejo ("con 'mistake' usamos 'do'"). Se dejó de mandarle esa explicación, y entonces inventó una regla general a partir de un ejemplo con *make* y *do* ("con acciones y errores usamos 'do' en lugar de 'make'"), que también es falsa: se dice *make a mistake*. Ahora cada explicación habla solo de las palabras de su ejemplo ("Se dice 'depends on', no 'depends of'"). En 4 planes seguidos, las 12 explicaciones fueron correctas.
+- *Un ejercicio mostraba la respuesta*, entre corchetes en el texto de la pantalla. `fit_plan` cambia lo que va entre corchetes por un espacio en blanco, y si la respuesta sigue en el texto, muestra la instrucción en su lugar. El prompt también lo pide.
+- *En el celular, la tarjeta de la regla tapaba la cara de Aria.* Durante la explicación, Aria se ve más chica y la tarjeta se limita a un tercio de la pantalla (lo demás se desplaza).
+
+**Prueba E2E** (Edge emulando un iPhone por Tailscale, luego la computadora a 1280 px, con respuestas escritas). Todas pasaron:
+
+- En el celular: la tarjeta de la lección dice qué y por qué, y *Start lesson* se ve sin desplazarse. La píldora cuenta el calentamiento (*Warm-up · 2:59 left*). El plan estuvo listo en 1.5 s, mucho antes de que terminara el calentamiento.
+- *Skip warm-up* lleva a la explicación con la tarjeta de la regla, y luego a los 4 ejercicios. Una respuesta mal recibió segunda oportunidad. Una pregunta ("I no understand very well") contó como no intento, y Aria repitió el ejercicio. Tras el cuarto, Aria cerró y la llamada colgó sola. El resumen dice los aciertos al primer intento y cuándo es el siguiente repaso.
+- De la respuesta del aprendiz a la primera oración de Aria pasaron de 0.76 a 1.4 s (mediana ~1.0 s, 6 respuestas): STT literal, evaluador y TTS.
+- En la computadora: la tarjeta de la lección con *Skip warm-up* a la izquierda, Aria al centro y la regla a la derecha. Una lección que se cuelga a medias lo dice en el resumen.
+- Nada se sale de lo ancho, todo control mide al menos 44×44 px y no hubo errores en la consola.
+
+**Costo:** una lección completa costó $0.0054: el plan $0.0016, 6 calificaciones $0.0017, el tutor $0.0013 y el análisis del calentamiento $0.0008. El gasto total va en $2.04 de $5.
+
+### Ajustes tras la primera prueba del aprendiz
+
+El aprendiz hizo dos lecciones y dijo que se sentía raro: a veces no sabía qué contestar, la voz plana hacía que un error citado sonara como si Aria lo dijera, y sin pausas un principiante se pierde. Revisando sus dos lecciones, la causa principal eran los ejercicios:
+
+- Practicaban ejemplos que la explicación hablada no mencionó (solo estaban en la tarjeta).
+- Un `transform` pedía "la frase correcta" sin decir cuál cambio hacer.
+- Un ejercicio salió de una corrección discutible del analizador: el aprendiz contestó con inglés correcto y se calificó mal dos veces.
+- Una pregunta `use` se podía contestar bien sin la estructura (un plural no lleva artículo) y también se calificó mal.
+- Otra instrucción daba la respuesta, y en la voz no se distinguía dónde terminaba la instrucción y empezaba la oración.
+
+**Cambios:**
+
+- *Plan.* La explicación cita cada ejemplo que se queda, entre comillas. Cada ejercicio practica algo explicado, y se descartan los ejemplos cuyo original ya es correcto. `transform` dice qué cambiar, sin las palabras nuevas, y solo se usa si el cambio tiene una respuesta natural. `use` solo se usa con preguntas que necesitan la estructura. `fix` dice qué tipo de error hay, no cuál. La instrucción ya no trae la oración: Aria la dice después, como cita. Hay una tarea en español para la pantalla (`task_es`).
+- *Evaluador.* En un `use`, una respuesta correcta y natural cuenta como bien aunque no necesite la estructura.
+- *Voz.* Se probaron pausas entre oraciones (700 ms en lecciones) y las citas dichas aparte, más lentas y con silencio alrededor. Con la voz de siempre, Whisper transcribía la cita "it depends of the weather" como "it depends on the weather": el error citado casi no se oía, y con la cita aparte sí. Aun así, al aprendiz no le gustó cómo sonaba con las pausas, así que se dejó la voz como estaba. El código quedó en la historia de git (commit `bcfaccd`) para revisar opciones de voz al final del proyecto.
+- *Pantalla.* La tarjeta del ejercicio muestra la tarea en español y un botón *Repeat*, que funciona solo con la llamada en silencio. El ejemplo o la oración que Aria está citando se ilumina.
+- *Un error que encontró la prueba E2E.* El servidor sintetiza la explicación en 2 o 3 s y enseguida avisaba que empezaba la práctica. En el celular, la tarjeta de la regla se cambiaba por la del ejercicio unos 20 s antes de que Aria terminara de explicar. Ahora ese aviso trae la oración desde la que vale (`starts_at`), y la app lo aplica cuando Aria llega ahí.
+- *Felicitaciones.* Al acertar, Aria siempre decía "Spot on!", que el aprendiz no conocía. Como cada calificación es una llamada aparte, el modelo no puede saber qué dijo antes. Ahora la lección le da la frase con la que empieza: 10 frases sencillas en [lesson_praise.yaml](../apps/api/app/lesson_praise.yaml) ("Exactly!", "That's right!", "You're good at this!"…), sin repetir hasta usarlas todas. Con el modelo real, 5 de 5 respuestas empezaron con la frase indicada.
+
+En 6 planes con el modelo real, las explicaciones citaron todos los ejemplos y los `fix` dijeron el tipo de error sin darlo. Los `transform` siguen pareciéndose a un `fix` con pista. Es el límite de Flash-Lite, y para un principiante se entienden.
+
+**Otra voz.** Se comparó Kokoro con Gemini TTS, que acepta una instrucción de estilo ("más lento, como citando") con la misma clave de Gemini. Se usaron las mismas 7 oraciones de una lección inventada, una petición por oración como en una llamada:
+
+| Voz | Primer audio por oración | Costo aprox. por lección | Notas |
+|---|---|---|---|
+| Kokoro (local, GPU) | ~0.1 s | $0 | Plana: una cita suena igual que lo demás |
+| Gemini 3.8 Flash TTS (streaming) | 1.2–1.6 s | ~$0.04 | La más natural; la cita sí suena distinta |
+| Gemini 3.8 Flash-Lite TTS (streaming) | 1.0–1.9 s | ~$0.025 | Se saltó un fragmento ("First one.") |
+
+- La instrucción de estilo no puede ir en el texto: las dos versiones la leían en voz alta. Va en `speech_metadata.style`, que solo está documentado en la API de *Interactions*. Sin streaming, cada oración tardaba de 2.2 a 5.6 s.
+- El costo supone unos 3 minutos de voz de Aria por lección, a unos 24 tokens de audio por segundo. Los precios son de fuentes de terceros sin verificar: $6 por millón de tokens de audio para Flash-Lite y $9 para Flash, y suben al doble el 1 de enero de 2027. La lección entera cuesta hoy $0.005.
+- Las pruebas de voz costaron unos $0.09 fuera del registro de gasto de la app.
+- **Decisión:** se queda Kokoro, como estaba, y las opciones de voz se revisan al final del proyecto. Gemini sumaría cerca de 1 s a cada respuesta y multiplicaría por 5 a 10 el costo de una lección. Usarla solo en las líneas preparadas de la lección pondría dos voces distintas en la misma llamada.
+
+**Pendiente:** algunas correcciones viejas del analizador son discutibles (cambian una expresión correcta por otra que también lo es). El plan debería descartarlas y no siempre lo hace. La fase 4b mide al evaluador de ejercicios con un set etiquetado.

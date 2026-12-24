@@ -4,11 +4,13 @@ Handlers are plain functions: FastAPI runs them in a thread, so the synchronous
 SQLite queries never block the event loop that serves the voice sessions.
 """
 
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request
 
 from app.services.container import Container
+from app.services.lessons import choose_skills
 from app.services.metrics import metrics_view
 from app.services.profile import profile_view
 from app.services.scenarios import levels, scenarios
@@ -60,4 +62,23 @@ def list_scenarios() -> dict[str, list[dict[str, object]]]:
     return {
         "levels": [lvl.public() for lvl in levels().values()],
         "scenarios": [s.public() for s in scenarios().values()],
+    }
+
+
+@router.get("/lesson/next")
+def next_lesson(request: Request) -> dict[str, Any]:
+    """What the next lesson teaches and why (the lesson call picks the same skills)."""
+    container = _container(request)
+    store, s = container.store, container.settings
+    choices = choose_skills(
+        store.skill_states(USER_ID),
+        store.skill_reviews(USER_ID),
+        datetime.now(UTC),
+        s.lesson_skills,
+    )
+    return {
+        "skills": [c.public() for c in choices],
+        "starter": any(c.reason == "starter" for c in choices),
+        "warmup_s": s.lesson_warmup_s,
+        "drills": s.lesson_drills,
     }

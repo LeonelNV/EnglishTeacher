@@ -21,6 +21,7 @@ import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from app.models import ErrorRecord, FluencyRecord
@@ -28,6 +29,7 @@ from app.providers.stt import Word
 from app.services.analyzer import UNSURE_BELOW, Analysis, Analyzer
 from app.services.container import Container
 from app.services.fluency import FluencyStats, Fragment, fluency_stats
+from app.services.lessons import demoted
 from app.services.llm_client import CallContext
 
 log = logging.getLogger(__name__)
@@ -197,6 +199,15 @@ class AnswerAnalysis:
             update_profile=self.update_profile,
         )
         self.answers += 1
+        if errors and self.update_profile:
+            # Spaced review: a skill with an error goes back to box 1.
+            now = datetime.now(UTC)
+            _box, due = demoted(now, self._c.settings.lesson_review_days)
+            back = await asyncio.to_thread(
+                self._c.store.demote_reviews, self._user_id, [e.skill for e in errors], due
+            )
+            if back:
+                log.info("reviews back to box 1", extra={"skills": back})
         log.info(
             "answer analyzed",
             extra={"errors": len(errors), "well_used": len(well_used), "ok": analysis is not None},

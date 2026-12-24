@@ -2,6 +2,7 @@ import type { Emotion } from '../avatar/emotions'
 import type {
   AnalyzedError,
   AudioCapabilities,
+  LessonUpdate,
   ServerMessage,
   SessionSummary,
 } from '../ws/protocol'
@@ -77,6 +78,10 @@ export interface CallState {
   closingTurn: number | null
   /** Roleplay: seconds of silence after that goodbye before the call ends (0: never). */
   endAfterS: number
+  /** Lesson: its phase, rule card, drill and results (null: not a lesson). */
+  lesson: LessonUpdate | null
+  /** An update waiting for Aria to reach the sentence it starts at (`starts_at`). */
+  pendingLesson: LessonUpdate | null
 }
 
 export type CallAction =
@@ -88,6 +93,8 @@ export type CallAction =
   | { type: 'call.resume_failed'; message: string }
   | { type: 'summary.dismissed' }
   | { type: 'user.sent' }
+  /** Lesson: "skip warm-up" was sent; Aria starts explaining next. */
+  | { type: 'lesson.skipping' }
   | { type: 'vad.speech_start' }
   | { type: 'vad.speech_end' }
   | { type: 'vad.pause' }
@@ -118,6 +125,8 @@ export const initialCallState: CallState = {
   goals: null,
   closingTurn: null,
   endAfterS: 0,
+  lesson: null,
+  pendingLesson: null,
 }
 
 export function callPhase(state: CallState): CallPhase {
@@ -196,6 +205,8 @@ export function callReducer(state: CallState, action: CallAction): CallState {
       return { ...state, summary: null }
     case 'user.sent':
       return { ...state, waitingForTutor: true, pendingSends: state.pendingSends + 1, error: null }
+    case 'lesson.skipping':
+      return { ...state, waitingForTutor: true, error: null }
     case 'vad.speech_start':
       return { ...state, userSpeaking: true }
     case 'vad.pause':
@@ -210,12 +221,14 @@ export function callReducer(state: CallState, action: CallAction): CallState {
       }
     case 'audio.started': {
       const playing = { turnId: action.turnId, idx: action.idx }
-      return { ...state, tutorAudio: playing, lastTutorAudio: playing }
+      const next = { ...state, tutorAudio: playing, lastTutorAudio: playing }
+      return reached(playing, state.pendingLesson) ? applyPendingLesson(next) : next
     }
     case 'audio.idle':
-      return { ...state, tutorAudio: null }
+      // Everything Aria said has been heard: a waiting update is due.
+      return applyPendingLesson({ ...state, tutorAudio: null })
     case 'barge_in':
-      return applyBargeIn(state, action.turnId, action.playedIdx)
+      return applyPendingLesson(applyBargeIn(state, action.turnId, action.playedIdx))
     case 'error.shown':
       return { ...state, error: action.message }
     case 'error.dismissed':
@@ -235,6 +248,22 @@ function interrupted(state: CallState): CallState {
     tutorAudio: null,
     entries: state.entries.map((e) => (e.kind === 'tutor' && !e.done ? { ...e, done: true } : e)),
   }
+}
+
+/** True once `played` is at or past the sentence the update starts at. */
+function reached(
+  played: { turnId: number; idx: number } | null,
+  update: LessonUpdate | null,
+): boolean {
+  const at = update?.starts_at
+  if (!played || !at) return false
+  return played.turnId > at.turn_id || (played.turnId === at.turn_id && played.idx >= at.idx)
+}
+
+function applyPendingLesson(state: CallState): CallState {
+  return state.pendingLesson
+    ? { ...state, lesson: state.pendingLesson, pendingLesson: null }
+    : state
 }
 
 function applyBargeIn(state: CallState, turnId: number, playedIdx: number | null): CallState {
@@ -302,9 +331,11 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
         ],
       }
     }
-    case 'tutor.turn_end':
+    case 'tutor.turn_end': {
+      // Without Aria's voice (text only), a waiting update is due at the end of its reply.
+      const due = !state.audio?.output && state.pendingLesson?.starts_at?.turn_id === msg.turn_id
       return {
-        ...state,
+        ...(due ? applyPendingLesson(state) : state),
         // A reply interrupted by a new message ends before that message's transcript
         // arrives: keep waiting for the reply to the new message.
         waitingForTutor: state.pendingSends > 0,
@@ -313,6 +344,7 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
           e.kind === 'tutor' && e.turnId === msg.turn_id ? { ...e, done: true } : e,
         ),
       }
+    }
     case 'analysis.result': {
       const feedback: AnswerFeedback = {
         turnIds: msg.turn_ids,
@@ -327,6 +359,11 @@ function applyServerMessage(state: CallState, msg: ServerMessage): CallState {
     }
     case 'goals.update':
       return { ...state, goals: { met: msg.met, complete: msg.complete } }
+    case 'lesson.update':
+      if (msg.starts_at && !reached(state.lastTutorAudio, msg)) {
+        return { ...state, pendingLesson: msg }
+      }
+      return { ...state, lesson: msg, pendingLesson: null }
     case 'ping':
       return state // answered by VoiceCall
     case 'error':

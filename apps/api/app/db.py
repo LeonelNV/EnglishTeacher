@@ -9,11 +9,14 @@ from sqlmodel import Session as DBSession
 from sqlmodel import SQLModel, col, create_engine, select
 
 from app.models import (
+    DrillAttempt,
     ErrorRecord,
     FluencyRecord,
+    LessonSession,
     LLMCall,
     Session,
     SkillObservation,
+    SkillReview,
     SkillState,
     Turn,
     TurnMetrics,
@@ -206,21 +209,9 @@ class Store:
                 db.add(error)
             states: dict[str, SkillState] = {}
             for skill, area, correct, severity in updates:
-                state = states.get(skill) or db.get(SkillState, (user_id, skill))
-                if state is None:
-                    state = SkillState(user_id=user_id, skill=skill, area=area, score=INITIAL_SCORE)
-                elif not update_profile and skill not in states:
-                    # A loaded row is saved on commit when it changes: work on a copy.
-                    state = SkillState.model_validate(state.model_dump())
-                state.score = update_score(
-                    state.score, correct=correct, severity=severity or 1, alpha=alpha
-                )
-                state.n_observations += 1
-                state.updated_at = datetime.now(UTC)
-                states[skill] = state
-                if update_profile:
-                    db.add(state)
-                db.add(
+                self._observe(
+                    db,
+                    states,
                     SkillObservation(
                         user_id=user_id,
                         session_id=session_id,
@@ -229,14 +220,52 @@ class Store:
                         area=area,
                         correct=correct,
                         severity=severity,
-                        score_after=state.score,
-                    )
+                        score_after=0,
+                    ),
+                    alpha,
+                    update_profile,
                 )
             if fluency is not None:
                 db.add(fluency)
             session = db.get(Session, session_id)
             if session is not None:
                 session.answers += 1
+            db.commit()
+
+    @staticmethod
+    def _observe(
+        db: DBSession,
+        states: dict[str, SkillState],
+        obs: SkillObservation,
+        alpha: float,
+        update_profile: bool,
+    ) -> None:
+        """Adds an observation and moves its skill's score (`states`: the rows already
+        changed in this transaction). With `update_profile=False` the observation keeps
+        the score it would give, but the stored score stays as it is."""
+        state = states.get(obs.skill) or db.get(SkillState, (obs.user_id, obs.skill))
+        if state is None:
+            state = SkillState(
+                user_id=obs.user_id, skill=obs.skill, area=obs.area, score=INITIAL_SCORE
+            )
+        elif not update_profile and obs.skill not in states:
+            # A loaded row is saved on commit when it changes: work on a copy.
+            state = SkillState.model_validate(state.model_dump())
+        state.score = update_score(
+            state.score, correct=obs.correct, severity=obs.severity or 1, alpha=alpha
+        )
+        state.n_observations += 1
+        state.updated_at = datetime.now(UTC)
+        states[obs.skill] = state
+        if update_profile:
+            db.add(state)
+        obs.score_after = state.score
+        db.add(obs)
+
+    def observe_skill(self, obs: SkillObservation, alpha: float, update_profile: bool) -> None:
+        """One observation outside an analyzed answer (a lesson drill)."""
+        with self._db() as db:
+            self._observe(db, {}, obs, alpha, update_profile)
             db.commit()
 
     def skill_states(self, user_id: str) -> list[SkillState]:
@@ -340,6 +369,67 @@ class Store:
         with self._db() as db:
             query = select(Session).where(Session.user_id == user_id)
             return list(db.exec(query.order_by(col(Session.started_at))))
+
+    # --- lessons (v2, phase 4) -------------------------------------------------------
+
+    def create_lesson(self, lesson: LessonSession) -> LessonSession:
+        with self._db() as db:
+            db.add(lesson)
+            db.commit()
+            db.refresh(lesson)
+            return lesson
+
+    def save_lesson(self, lesson: LessonSession) -> None:
+        with self._db() as db:
+            db.merge(lesson)
+            db.commit()
+
+    def get_lesson(self, session_id: str) -> LessonSession | None:
+        with self._db() as db:
+            query = select(LessonSession).where(LessonSession.session_id == session_id)
+            return db.exec(query).first()
+
+    def add_drill_attempt(self, attempt: DrillAttempt) -> None:
+        with self._db() as db:
+            db.add(attempt)
+            db.commit()
+
+    def drill_attempts(self, lesson_id: int) -> list[DrillAttempt]:
+        with self._db() as db:
+            query = select(DrillAttempt).where(DrillAttempt.lesson_id == lesson_id)
+            return list(db.exec(query.order_by(col(DrillAttempt.id))))
+
+    def skill_reviews(self, user_id: str) -> list[SkillReview]:
+        with self._db() as db:
+            return list(db.exec(select(SkillReview).where(SkillReview.user_id == user_id)))
+
+    def set_skill_review(
+        self, user_id: str, skill: str, box: int, next_due: datetime, last_result: str
+    ) -> None:
+        with self._db() as db:
+            row = db.get(SkillReview, (user_id, skill)) or SkillReview(
+                user_id=user_id, skill=skill, next_due=next_due, last_result=last_result
+            )
+            row.box, row.next_due, row.last_result = box, next_due, last_result
+            row.updated_at = datetime.now(UTC)
+            db.add(row)
+            db.commit()
+
+    def demote_reviews(self, user_id: str, skills: Sequence[str], next_due: datetime) -> list[str]:
+        """An error in a call sends these skills back to box 1, if they have a review.
+        Returns the skills that had one."""
+        demoted = []
+        with self._db() as db:
+            for skill in dict.fromkeys(skills):
+                row = db.get(SkillReview, (user_id, skill))
+                if row is None:
+                    continue
+                row.box, row.next_due, row.last_result = 1, next_due, "call_error"
+                row.updated_at = datetime.now(UTC)
+                db.add(row)
+                demoted.append(skill)
+            db.commit()
+        return demoted
 
     def set_test_sessions(self, session_ids: Sequence[str], is_test: bool = True) -> int:
         """Marks calls as tests (or back as real ones). Returns how many changed."""

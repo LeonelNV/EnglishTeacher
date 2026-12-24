@@ -44,7 +44,9 @@ function pausesWhenHidden(): boolean {
 
 /** What the learner chose on the start screen. */
 export type CallSetup =
-  { mode: 'free'; topic: string } | { mode: 'roleplay'; scenarioId: string; level: Level }
+  | { mode: 'free'; topic: string }
+  | { mode: 'roleplay'; scenarioId: string; level: Level }
+  | { mode: 'lesson' }
 
 type StartFields = Pick<
   Extract<ClientMessage, { type: 'session.start' }>,
@@ -55,6 +57,7 @@ function startFields(setup: CallSetup): StartFields {
   if (setup.mode === 'roleplay') {
     return { mode: 'roleplay', scenario_id: setup.scenarioId, level: setup.level }
   }
+  if (setup.mode === 'lesson') return { mode: 'lesson' }
   return setup.topic ? { mode: 'free', topic: setup.topic } : { mode: 'free' }
 }
 
@@ -125,6 +128,24 @@ export class VoiceCall {
     this.interruptPlayback()
     this.client.send({ type: 'user.text', text })
     this.dispatch({ type: 'user.sent' })
+  }
+
+  /** Lesson: skip the rest of the warm-up (Aria stops and starts explaining). */
+  skipWarmup(): void {
+    if (!this.live || !this.client) return
+    const interrupted = this.interruptPlayback()
+    this.client.send({
+      type: 'lesson.skip_warmup',
+      ...(interrupted ? { turn_id: interrupted.turnId, played_idx: interrupted.playedIdx } : {}),
+    })
+    this.dispatch({ type: 'lesson.skipping' })
+  }
+
+  /** Lesson: Aria says the current exercise again. */
+  repeatDrill(): void {
+    if (!this.live || !this.client) return
+    this.client.send({ type: 'lesson.repeat' })
+    this.dispatch({ type: 'lesson.skipping' })
   }
 
   async setMuted(muted: boolean): Promise<void> {
@@ -363,6 +384,14 @@ export class VoiceCall {
           void this.startMicrophone(this.micStream)
         }
       }
+    }
+    if (msg.type === 'lesson.update' && msg.phase === 'warmup') {
+      // The countdown runs on this device's clock from when the update arrived.
+      this.dispatch({
+        type: 'server',
+        msg: { ...msg, warmup_ends_at: Date.now() + msg.warmup_left_s * 1000 },
+      })
+      return
     }
     this.dispatch({ type: 'server', msg })
     if (msg.type === 'session.ready' && msg.audio.input && this.micDenied && !this.hungUp) {

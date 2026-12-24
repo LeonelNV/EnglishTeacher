@@ -1,0 +1,14 @@
+# What Aria says when a drill answer is right (PLAN_V2.md, section 6). Each right
+# answer gets the next one of a lesson's own order, so none repeats until all were
+# used. Simple English only: a learner may not know idioms like "spot on".
+praise:
+  - Exactly!
+  - That's right!
+  - Correct!
+  - Perfect!
+  - Well done!
+  - Great job!
+  - Yes, that's it!
+  - Nice work!
+  - Excellent!
+  - You're good at this!

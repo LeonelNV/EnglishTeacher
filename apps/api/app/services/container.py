@@ -29,6 +29,9 @@ class Container:
     analyzer_llm: LLMClient | None = None
     # Same again, recorded as "goals": the roleplay goal tracker.
     goals_llm: LLMClient | None = None
+    # Lessons: the plan (explanation and drills) and the drill evaluator.
+    lesson_llm: LLMClient | None = None
+    drill_llm: LLMClient | None = None
     # None when the setting is "none": voice turns are refused, text still works.
     stt: STTProvider | None = None
     tts: TTSProvider | None = None
@@ -148,6 +151,26 @@ def build_container(
         else None,
         goals_llm=client(
             "goals",
+            s.analyzer_provider,
+            s.analyzer_model,
+            s.analyzer_base_url,
+            s.analyzer_api_key,
+            temperature=0,
+            max_tokens=s.analyzer_max_tokens,
+            reasoning_effort=s.analyzer_reasoning_effort,
+        ),
+        lesson_llm=client(
+            "lesson_plan",
+            s.analyzer_provider,
+            s.analyzer_model,
+            s.analyzer_base_url,
+            s.analyzer_api_key,
+            temperature=0.4,
+            max_tokens=s.analyzer_max_tokens,
+            reasoning_effort=s.analyzer_reasoning_effort,
+        ),
+        drill_llm=client(
+            "drill_eval",
             s.analyzer_provider,
             s.analyzer_model,
             s.analyzer_base_url,
