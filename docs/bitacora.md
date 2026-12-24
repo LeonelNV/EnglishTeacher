@@ -709,3 +709,29 @@ El prompt se ajustó viendo los fallos del set, así que su exactitud ahí sale 
 **Prueba E2E** (Edge emulando un iPhone por Tailscale y la computadora a 1280 px): el filtro *Lesson* trae solo lecciones, la sección aparece en *All* y *Lesson* y no en *Roleplay*, el perfil muestra los repasos, nada se sale de lo ancho, los controles del celular miden al menos 44 px y no hubo errores en la consola.
 
 **Costo:** $0.19 de evaluaciones, más de los $0.10 estimados, por las vueltas extra con casos nuevos. El gasto total va en $2.35 de $5.
+
+## Fase 5 (pulido y publicación)
+
+**Qué se hizo:**
+
+- *README v2.* Abre con lo nuevo (celular, roleplay y lecciones) y con dos animaciones en formato iPhone. Trae la latencia por origen y los primeros resultados de lecciones.
+- *Material.* Un iPhone emulado (Edge, 390×844) contra una copia recién clonada, con la base vacía, un aprendiz inventado y su voz sintética (Kokoro `am_michael`). No hay nada de llamadas reales.
+- *Prueba desde cero.* Se clonó el repo en otra carpeta y se siguió el README: copiar `.env.example`, poner la clave de Gemini y levantar Docker con GPU. Arrancó a la primera, con la descarga de los modelos (2.3 GB), en 2 min 28 s. Docker ya tenía en caché las capas de la imagen, así que ese tiempo no mide la primera construcción.
+- *Guía de Tailscale.* Se comprobó `serve-remote.ps1 status` y la dirección HTTPS contesta.
+- *Privacidad.* Un test usaba el nombre real de la red de Tailscale; ahora usa uno inventado. En los archivos del repo no hay claves, correos ni rutas de la PC.
+- *Descartado:* el sonido de espera ("Hmm…") mientras Aria piensa. Se decidió ir directo a la publicación.
+
+**Latencia por origen** (del fin del turno al primer sonido, en el navegador):
+
+| Desde | Tipo | Respuestas | p50 | p95 | RTT |
+|---|---|---|---|---|---|
+| PC, demo | Roleplay | 10 | 1646 ms | 1741 ms | 2 ms |
+| Tailscale, llamadas reales | Plática y roleplay | 42 | 1788 ms | 2809 ms | 42 ms |
+| PC, demo | Lección | 6 | 2594 ms | 2706 ms | 2 ms |
+| Tailscale, llamadas reales | Lección | 60 | 2326 ms | 3150 ms | 50 ms |
+
+Las reales son las posteriores a la segunda opinión del STT (16 de diciembre). Las del demo son pocas, con frases cortas y claras, así que la diferencia no es solo la red.
+
+**Un límite que mostró el demo:** el aprendiz sintético dijo "It depends of the traffic" y `large-v3-turbo` escribió "depends on", así que el ejercicio salió bien. El 98.1 % de la fase 4b mide al evaluador con texto; en una llamada, la transcripción todavía puede corregir una palabra corta.
+
+**Costo:** el demo gastó $0.016, en la base de la copia (fuera del registro de la app).
